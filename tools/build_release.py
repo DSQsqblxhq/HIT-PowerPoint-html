@@ -13,7 +13,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / 'dist'
 # File names stay ASCII: GitHub rewrites other characters in the names of release files.
-STYLES = {'tech': 'HIT-HTML.html', 'light': 'HIT-HTML-light.html', 'party': 'HIT-HTML-party.html'}
+STYLES = {'tech': 'HIT-HTML.html', 'light': 'HIT-HTML-light.html', 'red': 'HIT-HTML-red.html'}
 LAUNCHER = 'HIT-HTML-local.cmd'
 
 

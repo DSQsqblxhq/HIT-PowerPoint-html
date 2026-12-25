@@ -38,13 +38,13 @@
       <a href="https://dsqsqblxhq.github.io/HIT-PowerPoint-html/HIT-HTML.html?theme=light">在线预览</a> · <a href="https://github.com/DSQsqblxhq/HIT-PowerPoint-html/releases/latest/download/HIT-HTML-light.html">下载 HTML</a>
     </td>
     <td align="center" width="33%">
-      <a href="https://dsqsqblxhq.github.io/HIT-PowerPoint-html/HIT-HTML.html?theme=party#/0">
-        <img src="docs/screenshots/cover-party.webp" alt="党建版封面，红色底，金色主楼与红绸" width="320">
+      <a href="https://dsqsqblxhq.github.io/HIT-PowerPoint-html/HIT-HTML.html?theme=red#/0">
+        <img src="docs/screenshots/cover-red.webp" alt="红色版封面，红色底，金色主楼与红绸" width="320">
       </a>
       <br>
-      <b>党建版</b>
+      <b>红色版</b>
       <br>
-      <a href="https://dsqsqblxhq.github.io/HIT-PowerPoint-html/HIT-HTML.html?theme=party">在线预览</a> · <a href="https://github.com/DSQsqblxhq/HIT-PowerPoint-html/releases/latest/download/HIT-HTML-party.html">下载 HTML</a>
+      <a href="https://dsqsqblxhq.github.io/HIT-PowerPoint-html/HIT-HTML.html?theme=red">在线预览</a> · <a href="https://github.com/DSQsqblxhq/HIT-PowerPoint-html/releases/latest/download/HIT-HTML-red.html">下载 HTML</a>
     </td>
   </tr>
   <tr>
@@ -63,8 +63,8 @@
       <sub>目录页：波形亮到当前章节</sub>
     </td>
     <td align="center" width="33%">
-      <a href="https://dsqsqblxhq.github.io/HIT-PowerPoint-html/HIT-HTML.html?theme=party#/1">
-        <img src="docs/screenshots/contents-party.webp" alt="党建版目录页，红绸亮到第二章" width="320">
+      <a href="https://dsqsqblxhq.github.io/HIT-PowerPoint-html/HIT-HTML.html?theme=red#/1">
+        <img src="docs/screenshots/contents-red.webp" alt="红色版目录页，红绸亮到第二章" width="320">
       </a>
       <br>
       <sub>目录页：红绸亮到当前章节</sub>
@@ -74,7 +74,7 @@
 
 三种风格的页面和功能完全相同，只有外观不同。浅色版的内页与科技版一致，封面、目录和结束页改为白色底，适合打印和光线较亮的场地。
 
-用新版模板做好的汇报也可以随时换风格：把文件第一行的 `data-cover` 改成 `tech`（科技版）、`light`（浅色版）或 `party`（党建版）。
+用新版模板做好的汇报也可以随时换风格：把文件第一行的 `data-cover` 改成 `tech`（科技版）、`light`（浅色版）或 `red`（红色版）。
 
 旧版外观不再更新，仍可从 [v1.3.1](https://github.com/DSQsqblxhq/HIT-PowerPoint-html/releases/tag/v1.3.1) 下载。
 
@@ -100,11 +100,11 @@
       <sub>科学问题内容页</sub>
     </td>
     <td align="center" width="50%">
-      <a href="https://dsqsqblxhq.github.io/HIT-PowerPoint-html/HIT-HTML.html?theme=party#/4">
-        <img src="docs/screenshots/route.webp" alt="技术路线内容页，党建版" width="480">
+      <a href="https://dsqsqblxhq.github.io/HIT-PowerPoint-html/HIT-HTML.html?theme=red#/4">
+        <img src="docs/screenshots/route.webp" alt="技术路线内容页，红色版" width="480">
       </a>
       <br>
-      <sub>技术路线内容页（党建版）</sub>
+      <sub>技术路线内容页（红色版）</sub>
     </td>
   </tr>
   <tr>

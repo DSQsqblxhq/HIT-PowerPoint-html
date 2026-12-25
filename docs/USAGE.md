@@ -22,11 +22,11 @@ Windows 用户需要在本地自动把观众画面投放到副屏时，把 HTML 
 | --- | --- | --- |
 | 科技版（默认） | `tech` | 蓝色底，竖条波形升起成为主楼 |
 | 浅色版 | `light` | 封面、目录和结束页为白色底，内页与科技版相同；适合打印和光线较亮的场地 |
-| 党建版 | `party` | 红色底，金色主楼与红绸；内页同步换成红色 |
+| 红色版 | `red` | 红色底，金色主楼与红绸；内页同步换成红色 |
 
 - **下载时选择**：[README](../README.md) 中每种风格各有一个 HTML。
-- **已经做好的汇报换风格**：用文本编辑器打开 HTML，把第一行 `<html lang="zh-CN" data-cover="tech">` 中的 `tech` 改成 `light` 或 `party`，保存后刷新。
-- **临时预览**：在网址后加 `?theme=light`、`?theme=party` 或 `?theme=tech`，例如 `HIT-HTML.html?theme=party#/0`。文件不会改动，演讲者工作台和观众窗口会保持同一风格。
+- **已经做好的汇报换风格**：用文本编辑器打开 HTML，把第一行 `<html lang="zh-CN" data-cover="tech">` 中的 `tech` 改成 `light` 或 `red`，保存后刷新。
+- **临时预览**：在网址后加 `?theme=light`、`?theme=red` 或 `?theme=tech`，例如 `HIT-HTML.html?theme=red#/0`。文件不会改动，演讲者工作台和观众窗口会保持同一风格。
 
 v1.3.1 及更早版本制作的汇报没有 `data-cover`，不能直接切换；需要新外观时，把页面内容、`CONFIG` 和 `NOTES` 复制到新版模板。
 
@@ -53,7 +53,7 @@ v1.3.1 及更早版本制作的汇报没有 `data-cover`，不能直接切换；
 
 图片默认等比例完整显示（`object-fit: contain`），不裁切研究图中的信息。独立分发 HTML 或用 Windows 启动器放映时，请使用 data URI 或内联 SVG。
 
-内容样式限定在 `.nsfc-content` 内，颜色取自主题色 `--hit-blue`，在党建版中为红色。
+内容样式限定在 `.nsfc-content` 内，颜色取自主题色 `--hit-blue`，在红色版中为红色。
 
 ## 4. 章节、目录与过渡页
 

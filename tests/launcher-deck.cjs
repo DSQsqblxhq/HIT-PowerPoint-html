@@ -39,7 +39,7 @@ const run = (command, args, options) => {
   const ready = path.join(folder, 'ready.json');
   fs.copyFileSync(path.join(root, 'dist/HIT-HTML-local.cmd'), launcher);
   const template = fs.readFileSync(path.join(root, 'HIT-HTML.html'), 'utf8');
-  const page = title => Buffer.from(template.replace('data-cover="tech"', 'data-cover="party"').replace('在此填写汇报题目', title));
+  const page = title => Buffer.from(template.replace('data-cover="tech"', 'data-cover="red"').replace('在此填写汇报题目', title));
   assert.notDeepEqual(page('拖入的汇报'), Buffer.from(template));
   fs.writeFileSync(deck, page('拖入的汇报'));
   const env = {...process.env, HIT_PRESENTATION_POWERSHELL: powershell, HIT_PRESENTATION_PORT: '0', HIT_PRESENTATION_NO_BROWSER: '1', HIT_PRESENTATION_READY_FILE: ready};

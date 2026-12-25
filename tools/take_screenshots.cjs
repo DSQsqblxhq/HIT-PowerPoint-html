@@ -19,12 +19,12 @@ const deck = pathToFileURL(path.join(root, 'HIT-HTML.html')).href;
 const shots = [
   {name: 'cover-tech', theme: 'tech', page: 1},
   {name: 'cover-light', theme: 'light', page: 1},
-  {name: 'cover-party', theme: 'party', page: 1},
+  {name: 'cover-red', theme: 'red', page: 1},
   {name: 'contents-tech', theme: 'tech', page: 2, from: 5},
   {name: 'contents-light', theme: 'light', page: 2, from: 5},
-  {name: 'contents-party', theme: 'party', page: 2, from: 5},
+  {name: 'contents-red', theme: 'red', page: 2, from: 5},
   {name: 'content', theme: 'tech', page: 4},
-  {name: 'route', theme: 'party', page: 5},
+  {name: 'route', theme: 'red', page: 5},
   {name: 'ending', theme: 'light', page: 8},
 ];
 

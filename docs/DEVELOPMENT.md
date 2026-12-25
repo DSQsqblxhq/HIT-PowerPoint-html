@@ -35,7 +35,7 @@ npm run screenshots             # 更新 README 预览图
 ## 增加一种风格
 
 1. 在 `src/deck.css` 中参照 `:root[data-cover=light]` 增加一组变量。浅色版就是只换颜色的例子，不需要新底图。
-2. 需要新底图时，参照党建版，在 `HIT-HTML.html` 的封面、`<template id="contents-art">` 和结束页各加一个 `<svg class="blueprint-art art-名称">`，并在 `src/deck.css` 中控制显示。
+2. 需要新底图时，参照红色版，在 `HIT-HTML.html` 的封面、`<template id="contents-art">` 和结束页各加一个 `<svg class="blueprint-art art-名称">`，并在 `src/deck.css` 中控制显示。
 3. 把取值加到 `HIT-HTML.html` 第一段脚本的 `theme` 列表、`tools/build_release.py` 的 `STYLES`，以及 `tests/layout-fit.cjs`。
 4. 在 README 的风格表中加上预览图和下载链接。`npm test` 会核对下载链接与构建结果是否一致。
 

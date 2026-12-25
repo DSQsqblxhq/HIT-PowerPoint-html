@@ -20,7 +20,7 @@ deck = deck.replace(/(class="closing-title[^"]*"[^>]*>)[^<]*/, '$1恳请各位�
   const channel = process.env.HIT_CHROME_CHANNEL;
   const browser = await chromium.launch(channel ? {channel} : {});
   try {
-    for (const theme of ['tech', 'light', 'party']) {
+    for (const theme of ['tech', 'light', 'red']) {
       const page = await browser.newPage({viewport: {width: 1920, height: 1080}, reducedMotion: 'reduce'});
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
