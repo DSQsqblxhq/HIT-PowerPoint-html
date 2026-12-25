@@ -1,21 +1,13 @@
-name: Publish or Update Release
+name: Publish Release
 
+# Publishing is always a deliberate step: pushing to main only runs the tests.
 on:
-  push:
-    branches: [main]
-    paths:
-      - HIT-HTML.html
-      - LICENSE
-      - licenses/**
-      - docs/THIRD_PARTY_NOTICES.md
-      - docs/RELEASE_v*.md
-      - src/**
-      - tools/**
-      - tests/**
-      - package.json
-      - package-lock.json
-      - .github/**
   workflow_dispatch:
+    inputs:
+      replace:
+        description: 覆盖已发布的同一版本（平时不要勾选，先修改版本号）
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -26,14 +18,48 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read the deck version
+        id: version
+        run: echo "version=$(python3 tools/version.py)" >> "$GITHUB_OUTPUT"
+
+      - name: Keep published versions unchanged
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.version.outputs.version }}
+          REPLACE: ${{ inputs.replace }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::请在 main 分支上运行发布流程。"
+            exit 1
+          fi
+          test -f "docs/RELEASE_v$VERSION.md"
+          published="$(gh api "repos/$GH_REPO/releases" --paginate \
+            --jq ".[] | select(.tag_name == \"v$VERSION\" and (.draft | not)) | .tag_name")"
+          if [ -n "$published" ] && [ "$REPLACE" != true ]; then
+            echo "::error::v$VERSION 已经发布。请先修改 HIT-HTML.html 中的版本号，并新建对应的 docs/RELEASE_v<版本号>.md；确实要替换同一版本的文件时，勾选 replace 后重新运行。"
+            exit 1
+          fi
+
   verify-windows:
+    needs: version
     uses: ./.github/workflows/local-launcher.yml
 
   release:
-    needs: verify-windows
+    needs: [version, verify-windows]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
+      VERSION: ${{ needs.version.outputs.version }}
       HIT_POWERSHELL_EXECUTABLE: pwsh
       HIT_VERIFY_LAUNCHER_SCREENS: '1'
       POWERSHELL_TELEMETRY_OPTOUT: '1'
@@ -42,9 +68,6 @@ jobs:
       - uses: actions/checkout@v4
 
       - uses: ./.github/actions/setup-deck-env
-
-      - name: Read the deck version
-        run: echo "VERSION=$(python3 tools/version.py)" >> "$GITHUB_ENV"
 
       - name: Verify the committed deck matches src/
         run: python3 tools/build_html.py --check
@@ -55,13 +78,17 @@ jobs:
       - name: Verify print/PDF export
         run: npm run test:print
 
-      - name: Build single-file local launcher
-        run: python3 tools/package_local.py
+      - name: Verify that long titles and chapter names fit in every style
+        run: npm run test:layout
+
+      - name: Build one HTML per style and the launcher
+        run: python3 tools/build_release.py
 
       - name: Verify screen placement, fullscreen and local shutdown
         run: |
           bash tests/native-displays.sh
           node tests/local-launcher.cjs
+          node tests/launcher-deck.cjs
           node tests/launcher-browser.cjs
 
       - name: Upload, verify and publish the release
@@ -70,21 +97,26 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          test -f "docs/RELEASE_v$VERSION.md"
+          files=(dist/*)
           if gh release view "v$VERSION" > /dev/null 2>&1; then
-            gh release upload "v$VERSION" HIT-HTML.html dist/HIT-HTML-local.cmd --clobber
+            gh release upload "v$VERSION" "${files[@]}" --clobber
           else
-            gh release create "v$VERSION" HIT-HTML.html dist/HIT-HTML-local.cmd \
+            gh release create "v$VERSION" "${files[@]}" \
               --target "$GITHUB_SHA" \
               --title "HIT-HTML v$VERSION" \
               --notes-file "docs/RELEASE_v$VERSION.md" \
               --draft
           fi
-          gh release download "v$VERSION" \
-            --pattern HIT-HTML.html \
-            --pattern HIT-HTML-local.cmd \
-            --dir "$RUNNER_TEMP/release-v$VERSION"
-          cmp HIT-HTML.html "$RUNNER_TEMP/release-v$VERSION/HIT-HTML.html"
-          cmp dist/HIT-HTML-local.cmd "$RUNNER_TEMP/release-v$VERSION/HIT-HTML-local.cmd"
-          test "$(gh release view "v$VERSION" --json assets --jq '.assets | map(.name) | sort | join(",")')" = 'HIT-HTML-local.cmd,HIT-HTML.html'
+          published="$RUNNER_TEMP/release-v$VERSION"
+          gh release download "v$VERSION" --dir "$published"
+          diff -r dist "$published"
           gh release edit "v$VERSION" --draft=false --latest --notes-file "docs/RELEASE_v$VERSION.md"
+
+      - name: Refresh the README previews
+        run: npm run screenshots
+
+      - name: Commit the README previews
+        uses: stefanzweifel/git-auto-commit-action@v5
+        with:
+          commit_message: "Update preview screenshots"
+          file_pattern: "docs/screenshots/*.webp"

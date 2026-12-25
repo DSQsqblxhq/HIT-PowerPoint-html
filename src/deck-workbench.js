@@ -49,10 +49,14 @@ function ue(){
   if("presenter"===u)return void De();
   const e=Math.max(0,Math.min(innerWidth/CONFIG.width,innerHeight/CONFIG.height));
   stage.style.transform=`translate(${(innerWidth-CONFIG.width*e)/2}px,${(innerHeight-CONFIG.height*e)/2}px) scale(${e})`}
+function setContentsCurrent(page,current){
+  const total=CONFIG.sections.length;
+  current<0?page.removeAttribute("data-current"):page.dataset.current=current,page.style.setProperty("--contents-progress",current<0||current+1>=total?"100%":(12*Math.floor((120+1680*(current+1)/total)/12)-6)/19.2+"%"),page.querySelectorAll(".contents-item").forEach((item,index)=>item.setAttribute("aria-current",String(index===current)))}
 function updateContentsCurrent(){
   const section=Number(slides[I].dataset.section);
-  if(section<0)return;
-  stage.querySelectorAll(".contents-item").forEach(item=>item.setAttribute("aria-current",String(Number(item.dataset.sectionIndex)===section)))}
+  slides.forEach((page,index)=>{
+    page.matches(".blueprint-contents[data-section='-1']")&&(section>=0?setContentsCurrent(page,section):I<index&&setContentsCurrent(page,-1))}
+  )}
 function de(t,n=!0,r=!0,i=!0){
   const s=Math.max(0,Math.min(Number.isFinite(t)?Math.floor(t):0,slides.length-1));
   s!==I&&i&&($=0,F=null===L?null:Date.now()),I=s,window.dispatchEvent(new Event("hit-slidechange")),updateContentsCurrent(),document.activeElement?.closest("#stage .slide")!==slides[I]&&document.activeElement?.closest("#stage .slide")&&document.activeElement.blur(),slides.forEach((e,t)=>{
@@ -232,12 +236,15 @@ ae&&"object"==typeof ae&&(Number.isFinite(ae.fontSize)&&(ne=Math.max(14,Math.min
 ),document.querySelectorAll("[data-chapter-name]").forEach(e=>{
   const t=CONFIG.sections[Number(e.dataset.chapterName)];
   t&&(e.textContent=t.title)}
-),CONFIG.sections.forEach((t,n)=>{
-  const r=document.createElement("a");
-  r.className="contents-item",r.href="#/"+(t.page-1),r.dataset.target=t.page-1,r.dataset.sectionIndex=n,r.setAttribute("aria-current",String(n===0)),[["contents-index",String(n+1).padStart(2,"0")],["contents-separator","|"],["contents-name",t.title]].forEach(([e,t])=>{
-    const n=document.createElement("span");
-    n.className=e,n.textContent=t,"contents-separator"===e&&n.setAttribute("aria-hidden","true"),r.append(n)}
-  ),e("contents").append(r)}
+),document.querySelectorAll(".contents-list").forEach(list=>{
+  const page=list.closest(".slide"),total=CONFIG.sections.length,longest=Math.max(...CONFIG.sections.map(t=>[...t.title].reduce((n,c)=>n+(c>"\u2e7f"?1:.55),0))),size=Math.max(total>5?48:56,Math.min(80,Math.floor((1680/total-56)/longest)));
+  CONFIG.sections.forEach((t,n)=>{
+    const item=document.createElement("a"),index=document.createElement("span"),name=document.createElement("span");
+    item.className="contents-item",item.href="#/"+(t.page-1),item.dataset.target=t.page-1,item.dataset.sectionIndex=n,item.style.fontSize=size+"px",index.className="contents-index",index.textContent=String(n+1).padStart(2,"0"),name.className="contents-name",t.title.trim().split(/\s+/).forEach((word,k)=>{
+      const part=document.createElement("b");
+      part.textContent=word,name.append(k?" ":"",part)}
+    ),item.append(index,name),list.append(item)}
+  ),setContentsCurrent(page,Number(page.dataset.section))}
 );
 try{
   Q=new BroadcastChannel(m),Q.onmessage=e=>qe(e.data)}

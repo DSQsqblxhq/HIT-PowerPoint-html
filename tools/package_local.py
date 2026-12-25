@@ -25,6 +25,7 @@ REGION_MARKER = '<!-- === HIT HTML START === -->'
 bootstrap = r'''@echo off
 setlocal DisableDelayedExpansion
 set "HIT_PRESENTATION_SELF=%~f0"
+if not "%~1"=="" set "HIT_PRESENTATION_DECK=%~f1"
 if not defined HIT_PRESENTATION_POWERSHELL set "HIT_PRESENTATION_POWERSHELL=powershell.exe"
 set "POWERSHELL_TELEMETRY_OPTOUT=1"
 set "POWERSHELL_UPDATECHECK=Off"
@@ -34,15 +35,16 @@ exit /b
 '''
 script = launcher_source.read_text(encoding='utf-8-sig').rstrip('\r\n')
 intro = '''HIT HTML 单文件本地双屏放映（Windows）
-双击本文件即可启动，不需要其他文件、Python、管理员权限或公网连接。
+双击本文件放映内置模板；把一份 HTML 汇报拖到本文件上，则放映那份汇报。
+不需要其他文件、Python、管理员权限或公网连接。
 请使用新版 Edge / Chrome，将系统显示设为扩展，并允许本机地址的屏幕管理请求。
-终端和首页在选中此 CMD 的资源管理器所在屏幕打开；未找到对应窗口时使用鼠标所在屏幕。点击“演讲”并允许屏幕管理权限后，观众页面默认在所选副屏全屏。
+终端和首页在选中此 CMD（或拖入的 HTML）的资源管理器所在屏幕打开；未找到对应窗口时使用鼠标所在屏幕。点击“演讲”并允许屏幕管理权限后，观众页面默认在所选副屏全屏。
 演示期间保持启动窗口打开；结束时在终端按 Q 或 Esc，一并关闭放映窗口与本地服务，无需输入 Y。
 启动器使用专用 Edge / Chrome 窗口，在该配置中为本机演示地址启用自动全屏和弹窗；屏幕管理权限仍需允许，权限与布局在本机保存。
-编辑：在文件末尾的 HTML 区域修改页面文字、CONFIG 章节和 NOTES 讲稿；保存后刷新浏览器即可，页面读取失败会显示提示页而不是结束放映。
+编辑：拖入 HTML 时直接修改那份 HTML；使用内置模板时，在本文件末尾的 HTML 区域修改页面文字、CONFIG 章节和 NOTES 讲稿。保存后刷新浏览器即可，页面读取失败会显示提示页而不是结束放映。
 启动脚本以 HIT-PS 注释保存；样式、脚本与较大的 SVG 以 HIT-GZIP 注释压缩保存（极小的图形原样保留），启动时在内存中还原。请保留这些标记和启动代码。
 样式及脚本的源码在仓库 src/ 中，修改后运行 python tools/build_html.py 重新生成 HTML，再构建 CMD。
-服务仅监听 127.0.0.1，HTML 在内存中还原，不解压临时 HTML；浏览器配置保存在本机应用数据目录。
+服务仅监听 127.0.0.1，只提供正在放映的这一份 HTML；内置模板在内存中还原，不解压临时 HTML；浏览器配置保存在本机应用数据目录。
 项目代码的 MIT 许可及上游许可见内嵌 HTML 开头；其他素材的来源与使用范围见下方第三方说明。
 '''
 notices = [intro]

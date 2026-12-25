@@ -5,15 +5,20 @@
   "scripts": {
     "build:html": "node tools/python.cjs tools/build_html.py",
     "build:cmd": "node tools/python.cjs tools/package_local.py",
+    "build:release": "node tools/python.cjs tools/build_release.py",
+    "screenshots": "node tools/take_screenshots.cjs",
     "check:html": "node tools/python.cjs tools/build_html.py --check",
     "test:structure": "node tests/deck-structure.cjs",
     "test:swap": "node tests/web-swap.cjs",
     "test:style": "node tests/template-style-refresh.cjs",
     "test:lock": "node tests/lockfile.cjs",
+    "test:release": "node tests/release-files.cjs",
     "test:offline": "node tests/local-launcher-offline.cjs",
+    "test:deck": "node tests/launcher-deck.cjs",
     "test:print": "node tests/print-export.cjs",
+    "test:layout": "node tests/layout-fit.cjs",
     "test:presenter": "node tests/presenter-multiscreen.cjs",
-    "test": "npm run check:html && npm run test:lock && npm run test:structure && npm run test:swap && npm run test:style"
+    "test": "npm run check:html && npm run test:lock && npm run test:structure && npm run test:swap && npm run test:style && npm run test:release"
   },
   "devDependencies": {
     "playwright": "1.65.1"
