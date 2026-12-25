@@ -1,6 +1,7 @@
 ﻿param(
     [ValidateRange(0, 65535)][int]$Port = $(if ($env:HIT_PRESENTATION_PORT) { $env:HIT_PRESENTATION_PORT } else { 8765 }),
     [string]$SelfPath = $env:HIT_PRESENTATION_SELF,
+    [string]$DeckPath = $env:HIT_PRESENTATION_DECK,
     [string]$BrowserPath = $env:HIT_PRESENTATION_BROWSER,
     [switch]$NoBrowser = ($env:HIT_PRESENTATION_NO_BROWSER -eq '1'),
     [string]$ReadyFile = $env:HIT_PRESENTATION_READY_FILE
@@ -9,6 +10,14 @@
 $ErrorActionPreference = 'Stop'
 if (-not $SelfPath) { throw '请双击生成的 HIT-HTML-local.cmd。' }
 $SelfPath = (Resolve-Path -LiteralPath $SelfPath).Path
+# An HTML file dropped on the CMD replaces the embedded deck; nothing else is ever served.
+if ($DeckPath) {
+    if (-not (Test-Path -LiteralPath $DeckPath -PathType Leaf) -or [IO.Path]::GetExtension($DeckPath) -notin @('.html', '.htm')) {
+        Write-Host '只能放映 HTML 文件。请把一份 .html 汇报拖到 HIT-HTML-local.cmd 上，或直接双击放映内置模板。'
+        exit 1
+    }
+    $DeckPath = (Resolve-Path -LiteralPath $DeckPath).ProviderPath
+}
 $onWindows = [Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT
 $consoleInput = -not [Console]::IsInputRedirected
 $launchBounds = $null
@@ -22,7 +31,7 @@ if ($onWindows -and (-not $NoBrowser -or $consoleInput)) {
         foreach ($window in $shell.Windows()) {
             try {
                 foreach ($item in $window.Document.SelectedItems()) {
-                    if ($item.Path -ieq $SelfPath) { $sourceWindows += [long]$window.HWND; break }
+                    if ($item.Path -ieq $SelfPath -or ($DeckPath -and $item.Path -ieq $DeckPath)) { $sourceWindows += [long]$window.HWND; break }
                 }
             } catch {}
         }
@@ -143,6 +152,11 @@ public static class HitLaunchWindow {
     $launchSource = [HitLaunchWindow]::SourceWindow
 }
 function Read-Presentation {
+    if ($DeckPath) {
+        # Rethrow as plain text: the request loop reads an IOException as a closed connection.
+        try { return ,([System.IO.File]::ReadAllBytes($DeckPath)) }
+        catch { throw ('无法读取 {0}：{1}' -f $DeckPath, $_.Exception.GetBaseException().Message) }
+    }
     $source = [System.IO.File]::ReadAllText($SelfPath, [System.Text.Encoding]::UTF8)
     $match = [regex]::Match($source, '(?s)\r?\n<!-- === HIT HTML START === -->\r?\n(.*)\z')
     if (-not $match.Success) { throw '未找到内嵌 HTML，请重新下载完整的 HIT-HTML-local.cmd。' }
@@ -322,7 +336,11 @@ function Stop-PresentationBrowser {
 
 function New-PresentationErrorPage([string]$Reason) {
     # A damaged CMD must not end the talk: answer with a fixable page instead.
-    $hint = '文件末尾的 HTML 区域可能保存不完整：请确认 <!--HIT-GZIP:...--> 注释与启动代码未被改动，并按 UTF-8 重新保存。'
+    $hint = if ($DeckPath) {
+        '请确认拖入的 HTML 没有被移动或改名，也没有被其他程序占用。'
+    } else {
+        '文件末尾的 HTML 区域可能保存不完整：请确认 <!--HIT-GZIP:...--> 注释与启动代码未被改动，并按 UTF-8 重新保存。'
+    }
     $body = @"
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>HIT 本地演示：页面读取失败</title>
 <style>body{margin:0;padding:48px;font:16px/1.7 "Microsoft YaHei",system-ui,sans-serif;color:#162b43;background:#f4f7fb}h1{font-size:22px;margin:0 0 12px}p{margin:0 0 10px}code{background:#e6eef8;padding:1px 5px;border-radius:3px}</style></head>
@@ -363,7 +381,13 @@ try {
     Write-Host $url
     Write-Host '请保持此窗口打开；结束时按 Q 或 Esc，一并关闭放映窗口和本地服务。'
     Write-Host '双屏：系统设为扩展 -> 点击演讲 -> 允许本机地址的屏幕管理权限。'
-    Write-Host '修改内容：编辑此 CMD 末尾的页面文字、CONFIG 和 NOTES，按 UTF-8 保存后刷新。'
+    if ($DeckPath) {
+        Write-Host ('正在放映：{0}' -f $DeckPath)
+        Write-Host '修改内容：用文本编辑器修改这份 HTML，按 UTF-8 保存后刷新。'
+    } else {
+        Write-Host '正在放映内置模板；放映自己的汇报：退出后把 HTML 文件拖到此 CMD 上。'
+        Write-Host '修改内容：编辑此 CMD 末尾的页面文字、CONFIG 和 NOTES，按 UTF-8 保存后刷新。'
+    }
     if ($consoleInput) {
         # Read Ctrl+C as a key, so CMD never receives a batch-break event.
         $oldControlC = [Console]::TreatControlCAsInput
