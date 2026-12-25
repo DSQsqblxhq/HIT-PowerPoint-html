@@ -67,6 +67,11 @@ jobs:
           HIT_POWERSHELL_EXECUTABLE: ${{ matrix.powershell }}
         run: node tests/local-launcher.cjs
 
+      - name: Verify a deck dropped on the launcher
+        env:
+          HIT_POWERSHELL_EXECUTABLE: ${{ matrix.powershell }}
+        run: node tests/launcher-deck.cjs
+
       - name: Verify managed browser shutdown and isolation
         env:
           HIT_POWERSHELL_EXECUTABLE: ${{ matrix.powershell }}
