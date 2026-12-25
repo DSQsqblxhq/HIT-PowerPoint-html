@@ -156,6 +156,11 @@ const until = async (condition, message, timeout = 20000) => {
     if (process.platform !== 'win32') await viewer.waitForFunction(() => screenX >= 1920);
     assert.equal(await first.page.evaluate(() => !!document.fullscreenElement), false, 'Workbench must stay windowed while the audience is fullscreen');
     if (process.platform === 'win32') assert.notEqual((await cdp.send('Browser.getWindowForTarget')).bounds.windowState, 'fullscreen');
+    // The style shortcut reaches both windows of a presentation started from the CMD.
+    await first.page.keyboard.press('t');
+    await viewer.waitForFunction(() => document.documentElement.dataset.cover === 'light');
+    assert.equal(await first.page.evaluate(() => document.documentElement.dataset.cover), 'light', 'T must switch the workbench');
+    assert.ok(await viewer.evaluate(() => !!document.fullscreenElement), 'Switching the style must keep the audience fullscreen');
     await first.page.locator('#presenter-font-up').click();
     const font = await first.page.locator('#presenter-script').evaluate(e => getComputedStyle(e).getPropertyValue('--p-note-size'));
     assert.equal(first.context.pages().length, 2);
@@ -176,6 +181,7 @@ const until = async (condition, message, timeout = 20000) => {
     assert.equal(fs.existsSync(second.info.profile), false, 'Transient profile should be cleaned up');
     const third = await start('third', first.info.port);
     assert.equal(third.info.profile, first.info.profile, 'Normal relaunch should reuse presentation preferences');
+    assert.equal(await third.page.evaluate(() => document.documentElement.dataset.cover), 'tech', 'A relaunch must start in the style of the deck');
     const thirdCDP = await third.context.newCDPSession(third.page);
     await thirdCDP.send('Browser.setPermission', {permission: {name: 'window-management'}, setting: 'granted', origin: new URL(third.info.url).origin});
     const thirdViewer = await openPresenter(third);

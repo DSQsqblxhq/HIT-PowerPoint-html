@@ -74,7 +74,7 @@
 
 三种风格的页面和功能完全相同，只有外观不同。浅色版的内页与科技版一致，封面、目录和结束页改为白色底，适合打印和光线较亮的场地。
 
-用新版模板做好的汇报也可以随时换风格：把文件第一行的 `data-cover` 改成 `tech`（科技版）、`light`（浅色版）或 `red`（红色版）。
+放映时按 `T` 可以依次切换三种风格，演讲者工作台和观众窗口同步变化。要固定用某一种，把文件第一行的 `data-cover` 改成 `tech`（科技版）、`light`（浅色版）或 `red`（红色版）。
 
 旧版外观不再更新，仍可从 [v1.3.1](https://github.com/DSQsqblxhq/HIT-PowerPoint-html/releases/tag/v1.3.1) 下载。
 
@@ -86,7 +86,7 @@
 
 **Windows 离线双屏**：下载 [HIT-HTML-local.cmd](https://github.com/DSQsqblxhq/HIT-PowerPoint-html/releases/latest/download/HIT-HTML-local.cmd)，把自己的 HTML 拖到它上面，观众画面即可在副屏自动全屏；直接双击则放映内置的科技版模板。所有风格共用这一个文件，无需联网、Python 或管理员权限，用法见 [Windows 启动器](docs/WINDOWS_LAUNCHER.md)。
 
-常用快捷键：`←` / `→` 翻页，空格下一页，`F` 全屏，`G` 总览，`S` 演讲。鼠标移至页面底部可显示控制栏。
+常用快捷键：`←` / `→` 翻页，空格下一页，`F` 全屏，`G` 总览，`S` 演讲，`T` 切换风格。鼠标移至页面底部可显示控制栏。
 
 ## 页面与功能
 

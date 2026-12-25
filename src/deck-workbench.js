@@ -69,6 +69,31 @@ function pe(e){
   de(I+e)}
 function fe(){
   "presenter"!==u&&(document.body.classList.add("controls-visible"),clearTimeout(y),y=setTimeout(()=>document.body.classList.remove("controls-visible"),1700))}
+let themeTimer=0;
+function setTheme(theme){
+  const root=document.documentElement;
+  if(!Object.hasOwn(THEMES,theme)||theme===root.dataset.cover)return;
+  root.dataset.cover=theme;
+  const url=new URL(location.href);
+  url.searchParams.set("theme",theme);
+  try{
+    history.replaceState(history.state,"",url.href)}
+  catch{
+    }
+  }
+function switchTheme(){
+  const names=Object.keys(THEMES),theme=names[(names.indexOf(document.documentElement.dataset.cover)+1)%names.length],panel=e("theme-switch");
+  setTheme(theme);
+  "audience"===u?Le("theme",{
+    theme}
+  ):$e();
+  panel.replaceChildren(...names.map(name=>{
+    const item=document.createElement("span");
+    item.textContent=THEMES[name],item.setAttribute("aria-current",String(name===theme));
+    return item}
+  ));
+  panel.classList.add("visible"),clearTimeout(themeTimer),themeTimer=setTimeout(()=>panel.classList.remove("visible"),1600);
+  e("announcement").textContent=`已切换为${THEMES[theme]}`}
 function he(e){
   return slides[e]?.querySelector("h1,h2")?.textContent.trim()||slides[e]?.getAttribute("aria-label")||`第 ${e+1} 页`}
 function me(e){
@@ -148,7 +173,7 @@ function Le(e,t={
   }
 function $e(){
   "presenter"===u&&Le("state",{
-    state:Ie()}
+    state:Ie(),theme:document.documentElement.dataset.cover}
   )}
 function Fe(e){
   return e&&e.namespace===o&&e.deckKey===s&&e.session===p&&e.sender!==f&&"string"==typeof e.id&&"string"==typeof e.type}
@@ -175,7 +200,9 @@ function qe(e){
     break;
     case"navigate":"presenter"===u&&Number.isFinite(e.index)&&de(e.index);
     break;
-    case"state":"audience"===u&&Ne(e.state);
+    case"state":"audience"===u&&(setTheme(e.theme),Ne(e.state));
+    break;
+    case"theme":"presenter"===u&&(setTheme(e.theme),$e());
     break;
     case"geometry":"presenter"===u&&(H=e.geometry||null,U=!!e.fullscreen,Te(!0),ct());
     break;
@@ -886,6 +913,7 @@ e("overview-toggle").onclick=Ot,e("presenter-overview").onclick=Ot,e("overview-c
     fullscreen:!!document.fullscreenElement}
   ),ue()}
 ),document.addEventListener("keydown",t=>{
+  if(("t"===t.key||"T"===t.key)&&!t.altKey&&!t.ctrlKey&&!t.metaKey&&!t.target.closest('input,textarea,select,[contenteditable="true"]'))return t.preventDefault(),void(t.repeat||switchTheme());
   if(e("overview-modal").open){
     if("Escape"===t.key)return t.preventDefault(),void At();
     const n=[...e("overview-grid").children],r=n.indexOf(document.activeElement),i=getComputedStyle(e("overview-grid")).gridTemplateColumns.split(" ").length;

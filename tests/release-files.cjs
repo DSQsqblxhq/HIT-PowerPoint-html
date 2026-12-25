@@ -11,17 +11,17 @@ assert.equal(build.status, 0, build.stderr || build.stdout);
 const files = [...build.stdout.matchAll(/^dist\/(\S+) \(\d+ bytes\)\r?$/gm)].map(([, name]) => name);
 const deck = read('HIT-HTML.html');
 
-// --- styles: one word apart, and each one also reachable as ?theme=... -----------------
+// --- styles: one word apart, and each one also reachable with T and ?theme=... ---------
 const attribute = /(<html\b[^>]*\bdata-cover=")([a-z-]+)(")/;
 const neutral = (html) => html.replace(attribute, '$1$3');
-const themes = /const theme=[^;]*;if\(\[([^\]]*)\]\.includes\(theme\)\)/.exec(deck);
-assert.ok(themes, 'the first script of HIT-HTML.html must list the styles accepted as ?theme=...');
+const themes = /const THEMES=\{([^}]*)\}/.exec(deck);
+assert.ok(themes, 'the first script of HIT-HTML.html must list the styles in THEMES');
 const styles = [];
 for (const name of files.filter((file) => file.endsWith('.html'))) {
   const page = read('dist', name);
   assert.equal(neutral(page), neutral(deck), `${name} must be HIT-HTML.html with another data-cover value`);
   const style = attribute.exec(page)[2];
-  assert.ok(themes[1].split(',').includes(`'${style}'`), `?theme=${style} must be accepted by HIT-HTML.html`);
+  assert.ok(themes[1].split(',').some((entry) => entry.startsWith(`${style}:`)), `THEMES must offer ${style} for the T key and ?theme=`);
   styles.push(style);
 }
 assert.equal(new Set(styles).size, styles.length, 'each style is published once');
