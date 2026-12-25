@@ -23,6 +23,7 @@ python tools/build_html.py      # 由 src/ 重新生成 HTML 中的样式与脚�
 python tools/build_release.py   # 生成 dist/：每种风格一个 HTML，加一个 CMD
 npm ci && npm test              # 不需要浏览器的测试
 npm run test:layout             # 长题目、多章节在每种风格下的排版
+npm run test:theme              # 按 T 切换风格，含双屏同步
 npm run test:print              # PDF 导出
 npm run test:deck               # 拖入启动器的汇报；test:offline 测试 CMD 损坏后的恢复
 npm run screenshots             # 更新 README 预览图
@@ -36,7 +37,7 @@ npm run screenshots             # 更新 README 预览图
 
 1. 在 `src/deck.css` 中参照 `:root[data-cover=light]` 增加一组变量。浅色版就是只换颜色的例子，不需要新底图。
 2. 需要新底图时，参照红色版，在 `HIT-HTML.html` 的封面、`<template id="contents-art">` 和结束页各加一个 `<svg class="blueprint-art art-名称">`，并在 `src/deck.css` 中控制显示。
-3. 把取值加到 `HIT-HTML.html` 第一段脚本的 `theme` 列表、`tools/build_release.py` 的 `STYLES`，以及 `tests/layout-fit.cjs`。
+3. 把取值和中文名称加到 `HIT-HTML.html` 第一段脚本的 `THEMES`（按 `T` 时按这里的顺序切换），并加到 `tools/build_release.py` 的 `STYLES`，以及 `tests/layout-fit.cjs`。
 4. 在 README 的风格表中加上预览图和下载链接。`npm test` 会核对下载链接与构建结果是否一致。
 
 下载文件名只用英文字母、数字和连字符：GitHub 会改写发布文件名中的其他字符。

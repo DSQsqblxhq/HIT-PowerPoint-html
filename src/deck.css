@@ -302,6 +302,46 @@ p {
   font-family:Arial,sans-serif;
   font-size:13px
 }
+.theme-switch {
+  position:fixed;
+  z-index:40;
+  bottom:13px;
+  left:50%;
+  display:flex;
+  gap:4px;
+  width:max-content;
+  padding:6px;
+  border-radius:9px;
+  background:#172c44ed;
+  color:#fff;
+  font-size:16px;
+  opacity:0;
+  transform:translate(-50%);
+  transition:opacity .2s;
+  pointer-events:none;
+  box-shadow:0 5px 22px #14263b26
+}
+.theme-switch.visible {
+  opacity:1
+}
+.controls:focus-within+.theme-switch,.controls:hover+.theme-switch,body.controls-visible .theme-switch {
+  bottom:74px
+}
+.theme-switch span {
+  padding:6px 14px;
+  border-radius:5px;
+  white-space:nowrap
+}
+.theme-switch [aria-current=true] {
+  background:#fff;
+  color:#172c44;
+  font-weight:700
+}
+@media print {
+  .theme-switch {
+    display:none!important
+  }
+}
 .sr-only {
   clip:rect(0,0,0,0);
   white-space:nowrap;

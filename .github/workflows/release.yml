@@ -81,6 +81,9 @@ jobs:
       - name: Verify that long titles and chapter names fit in every style
         run: npm run test:layout
 
+      - name: Verify switching styles with T in both presentation windows
+        run: npm run test:theme
+
       - name: Build one HTML per style and the launcher
         run: python3 tools/build_release.py
 

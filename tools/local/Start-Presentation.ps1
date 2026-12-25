@@ -386,6 +386,7 @@ try {
         Write-Host '修改内容：用文本编辑器修改这份 HTML，按 UTF-8 保存后刷新。'
     } else {
         Write-Host '正在放映内置模板；放映自己的汇报：退出后把 HTML 文件拖到此 CMD 上。'
+        Write-Host '切换风格：在放映页面或工作台按 T，依次为科技版、浅色版、红色版。'
         Write-Host '修改内容：编辑此 CMD 末尾的页面文字、CONFIG 和 NOTES，按 UTF-8 保存后刷新。'
     }
     if ($consoleInput) {
