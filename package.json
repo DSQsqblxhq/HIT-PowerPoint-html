@@ -12,6 +12,7 @@
     "test:lock": "node tests/lockfile.cjs",
     "test:offline": "node tests/local-launcher-offline.cjs",
     "test:print": "node tests/print-export.cjs",
+    "test:layout": "node tests/layout-fit.cjs",
     "test:presenter": "node tests/presenter-multiscreen.cjs",
     "test": "npm run check:html && npm run test:lock && npm run test:structure && npm run test:swap && npm run test:style"
   },
