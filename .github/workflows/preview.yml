@@ -66,5 +66,5 @@ jobs:
           node tests/local-launcher.cjs
           node tests/launcher-deck.cjs
 
-      - name: Verify both styles and the presenter while capturing the previews
+      - name: Verify every style and the presenter while capturing the previews
         run: npm run screenshots -- "$RUNNER_TEMP/screenshots"

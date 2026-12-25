@@ -1,4 +1,4 @@
-// Capture the README previews of both styles as 960px WebP files.
+// Capture the README previews of every style as 960px WebP files.
 //
 //   npm run screenshots              -> docs/screenshots/
 //   npm run screenshots -- some/dir  -> some/dir (CI uses this as a smoke test)
@@ -18,19 +18,21 @@ const deck = pathToFileURL(path.join(root, 'HIT-HTML.html')).href;
 // `from` visits another page first: the contents page then shows how far the talk has got.
 const shots = [
   {name: 'cover-tech', theme: 'tech', page: 1},
+  {name: 'cover-light', theme: 'light', page: 1},
   {name: 'cover-party', theme: 'party', page: 1},
   {name: 'contents-tech', theme: 'tech', page: 2, from: 5},
+  {name: 'contents-light', theme: 'light', page: 2, from: 5},
   {name: 'contents-party', theme: 'party', page: 2, from: 5},
   {name: 'content', theme: 'tech', page: 4},
   {name: 'route', theme: 'party', page: 5},
-  {name: 'ending', theme: 'tech', page: 8},
+  {name: 'ending', theme: 'light', page: 8},
 ];
 
 (async () => {
   const browser = await chromium.launch({channel: process.env.HIT_CHROME_CHANNEL || undefined});
   try {
     fs.mkdirSync(output, {recursive: true});
-    // Half scale renders the 1920px stage straight to 960px, twice the width used in the README.
+    // Half scale renders the 1920px stage straight to 960px, at least twice the width used in the README.
     const context = await browser.newContext({
       viewport: {width: 1920, height: 1080}, deviceScaleFactor: 0.5, reducedMotion: 'reduce', timezoneId: 'Asia/Shanghai',
     });

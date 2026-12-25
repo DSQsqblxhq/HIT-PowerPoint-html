@@ -19,18 +19,27 @@
 
 <table>
   <tr>
-    <td align="center" width="50%">
+    <td align="center" width="33%">
       <a href="https://dsqsqblxhq.github.io/HIT-PowerPoint-html/HIT-HTML.html#/0">
-        <img src="docs/screenshots/cover-tech.webp" alt="科技版封面，蓝色底，波形升起成为主楼" width="480">
+        <img src="docs/screenshots/cover-tech.webp" alt="科技版封面，蓝色底，波形升起成为主楼" width="320">
       </a>
       <br>
       <b>科技版（默认）</b>
       <br>
       <a href="https://dsqsqblxhq.github.io/HIT-PowerPoint-html/HIT-HTML.html">在线预览</a> · <a href="https://github.com/DSQsqblxhq/HIT-PowerPoint-html/releases/latest/download/HIT-HTML.html">下载 HTML</a>
     </td>
-    <td align="center" width="50%">
+    <td align="center" width="33%">
+      <a href="https://dsqsqblxhq.github.io/HIT-PowerPoint-html/HIT-HTML.html?theme=light#/0">
+        <img src="docs/screenshots/cover-light.webp" alt="浅色版封面，白色底，蓝色波形与主楼" width="320">
+      </a>
+      <br>
+      <b>浅色版</b>
+      <br>
+      <a href="https://dsqsqblxhq.github.io/HIT-PowerPoint-html/HIT-HTML.html?theme=light">在线预览</a> · <a href="https://github.com/DSQsqblxhq/HIT-PowerPoint-html/releases/latest/download/HIT-HTML-light.html">下载 HTML</a>
+    </td>
+    <td align="center" width="33%">
       <a href="https://dsqsqblxhq.github.io/HIT-PowerPoint-html/HIT-HTML.html?theme=party#/0">
-        <img src="docs/screenshots/cover-party.webp" alt="党建版封面，红色底，金色主楼与红绸" width="480">
+        <img src="docs/screenshots/cover-party.webp" alt="党建版封面，红色底，金色主楼与红绸" width="320">
       </a>
       <br>
       <b>党建版</b>
@@ -39,16 +48,23 @@
     </td>
   </tr>
   <tr>
-    <td align="center" width="50%">
+    <td align="center" width="33%">
       <a href="https://dsqsqblxhq.github.io/HIT-PowerPoint-html/HIT-HTML.html#/1">
-        <img src="docs/screenshots/contents-tech.webp" alt="科技版目录页，波形亮到第二章" width="480">
+        <img src="docs/screenshots/contents-tech.webp" alt="科技版目录页，波形亮到第二章" width="320">
       </a>
       <br>
       <sub>目录页：波形亮到当前章节</sub>
     </td>
-    <td align="center" width="50%">
+    <td align="center" width="33%">
+      <a href="https://dsqsqblxhq.github.io/HIT-PowerPoint-html/HIT-HTML.html?theme=light#/1">
+        <img src="docs/screenshots/contents-light.webp" alt="浅色版目录页，波形亮到第二章" width="320">
+      </a>
+      <br>
+      <sub>目录页：波形亮到当前章节</sub>
+    </td>
+    <td align="center" width="33%">
       <a href="https://dsqsqblxhq.github.io/HIT-PowerPoint-html/HIT-HTML.html?theme=party#/1">
-        <img src="docs/screenshots/contents-party.webp" alt="党建版目录页，红绸亮到第二章" width="480">
+        <img src="docs/screenshots/contents-party.webp" alt="党建版目录页，红绸亮到第二章" width="320">
       </a>
       <br>
       <sub>目录页：红绸亮到当前章节</sub>
@@ -56,7 +72,9 @@
   </tr>
 </table>
 
-两种风格的页面和功能完全相同，只有外观不同。用新版模板做好的汇报也可以随时换风格：把文件第一行的 `data-cover` 改成 `tech`（科技版）或 `party`（党建版）。
+三种风格的页面和功能完全相同，只有外观不同。浅色版的内页与科技版一致，封面、目录和结束页改为白色底，适合打印和光线较亮的场地。
+
+用新版模板做好的汇报也可以随时换风格：把文件第一行的 `data-cover` 改成 `tech`（科技版）、`light`（浅色版）或 `party`（党建版）。
 
 旧版外观不再更新，仍可从 [v1.3.1](https://github.com/DSQsqblxhq/HIT-PowerPoint-html/releases/tag/v1.3.1) 下载。
 
@@ -66,7 +84,7 @@
 2. 用文本编辑器修改标题、正文和讲稿，保存后刷新浏览器。
 3. 双屏放映时，将系统显示设为“扩展”，点击“演讲”，允许屏幕管理和弹窗：观众画面在副屏全屏，工作台留在原屏幕。
 
-**Windows 离线双屏**：下载 [HIT-HTML-local.cmd](https://github.com/DSQsqblxhq/HIT-PowerPoint-html/releases/latest/download/HIT-HTML-local.cmd)，把自己的 HTML 拖到它上面，观众画面即可在副屏自动全屏；直接双击则放映内置的科技版模板。两种风格共用这一个文件，无需联网、Python 或管理员权限，用法见 [Windows 启动器](docs/WINDOWS_LAUNCHER.md)。
+**Windows 离线双屏**：下载 [HIT-HTML-local.cmd](https://github.com/DSQsqblxhq/HIT-PowerPoint-html/releases/latest/download/HIT-HTML-local.cmd)，把自己的 HTML 拖到它上面，观众画面即可在副屏自动全屏；直接双击则放映内置的科技版模板。所有风格共用这一个文件，无需联网、Python 或管理员权限，用法见 [Windows 启动器](docs/WINDOWS_LAUNCHER.md)。
 
 常用快捷键：`←` / `→` 翻页，空格下一页，`F` 全屏，`G` 总览，`S` 演讲。鼠标移至页面底部可显示控制栏。
 
@@ -98,11 +116,11 @@
       <sub>演讲者工作台</sub>
     </td>
     <td align="center" width="50%">
-      <a href="https://dsqsqblxhq.github.io/HIT-PowerPoint-html/HIT-HTML.html#/7">
-        <img src="docs/screenshots/ending.webp" alt="结束页" width="480">
+      <a href="https://dsqsqblxhq.github.io/HIT-PowerPoint-html/HIT-HTML.html?theme=light#/7">
+        <img src="docs/screenshots/ending.webp" alt="结束页，浅色版" width="480">
       </a>
       <br>
-      <sub>结束页</sub>
+      <sub>结束页（浅色版）</sub>
     </td>
   </tr>
 </table>
