@@ -1,6 +1,7 @@
 name: Publish Release
 
-# Publishing is always a deliberate step: pushing to main only runs the tests.
+# Publishing is always a deliberate step: pushing to main only runs the tests. The online preview
+# is deployed here too, so it always shows the version that can be downloaded.
 on:
   workflow_dispatch:
     inputs:
@@ -10,7 +11,7 @@ on:
         default: false
 
 permissions:
-  contents: write
+  contents: read
 
 # The release tag comes from <meta name="version">, so this group stays version-free.
 concurrency:
@@ -21,10 +22,13 @@ jobs:
   version:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pages: read
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Read the deck version
         id: version
@@ -50,49 +54,49 @@ jobs:
             exit 1
           fi
 
+      # Without this setting the last job would fail after the release is already public.
+      - name: Check that this workflow may deploy the online preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [ "$(gh api "repos/$GH_REPO/pages" --jq .build_type)" != workflow ]; then
+            echo "::error::请先打开仓库的 Settings → Pages，把 Source 改为 GitHub Actions，否则在线预览无法更新。只需要设置一次。"
+            exit 1
+          fi
+
+  verify:
+    needs: version
+    uses: ./.github/workflows/preview.yml
+
   verify-windows:
     needs: version
     uses: ./.github/workflows/local-launcher.yml
 
+  # The only job that can write to the repository. It runs no build or test code: it publishes the
+  # files that the verify job built and tested.
   release:
-    needs: [version, verify-windows]
+    needs: [version, verify, verify-windows]
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 10
+    permissions:
+      contents: write
     env:
       VERSION: ${{ needs.version.outputs.version }}
-      HIT_POWERSHELL_EXECUTABLE: pwsh
-      HIT_VERIFY_LAUNCHER_SCREENS: '1'
-      POWERSHELL_TELEMETRY_OPTOUT: '1'
-      POWERSHELL_UPDATECHECK: 'Off'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: ./.github/actions/setup-deck-env
+      - name: Fetch the tested downloads
+        uses: actions/download-artifact@v8
+        with:
+          name: downloads
+          path: dist
 
-      - name: Verify the committed deck matches src/
-        run: python3 tools/build_html.py --check
-
-      - name: Run the browser-free test suite
-        run: npm test
-
-      - name: Verify print/PDF export
-        run: npm run test:print
-
-      - name: Verify that long titles and chapter names fit in every style
-        run: npm run test:layout
-
-      - name: Verify switching styles with T in both presentation windows
-        run: npm run test:theme
-
-      - name: Build one HTML per style and the launcher
-        run: python3 tools/build_release.py
-
-      - name: Verify screen placement, fullscreen and local shutdown
-        run: |
-          bash tests/native-displays.sh
-          node tests/local-launcher.cjs
-          node tests/launcher-deck.cjs
-          node tests/launcher-browser.cjs
+      - name: Fetch the previews
+        uses: actions/download-artifact@v8
+        with:
+          name: previews
+          path: docs/screenshots
 
       - name: Upload, verify and publish the release
         env:
@@ -115,11 +119,47 @@ jobs:
           diff -r dist "$published"
           gh release edit "v$VERSION" --draft=false --latest --notes-file "docs/RELEASE_v$VERSION.md"
 
-      - name: Refresh the README previews
-        run: npm run screenshots
-
       - name: Commit the README previews
-        uses: stefanzweifel/git-auto-commit-action@v5
+        run: |
+          set -euo pipefail
+          git add docs/screenshots
+          if git diff --cached --quiet; then
+            echo 'The README previews are unchanged.'
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Update preview screenshots'
+          git push
+
+  online-preview:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Fetch the tested downloads
+        uses: actions/download-artifact@v8
         with:
-          commit_message: "Update preview screenshots"
-          file_pattern: "docs/screenshots/*.webp"
+          name: downloads
+          path: dist
+
+      # The README links to HIT-HTML.html with ?theme= and page numbers, so the name must not change.
+      - name: Assemble the site
+        run: |
+          mkdir site
+          cp dist/HIT-HTML.html site/
+          echo '<!doctype html><meta charset="utf-8"><title>HIT-HTML</title><meta http-equiv="refresh" content="0;url=HIT-HTML.html">' > site/index.html
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+      - name: Deploy the online preview
+        id: deploy
+        uses: actions/deploy-pages@v5
