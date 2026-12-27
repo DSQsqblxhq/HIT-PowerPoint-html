@@ -2,11 +2,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
+const sourceFunctions = require('./source-functions.cjs');
 
 const html = fs.readFileSync(path.join(__dirname, '../HIT-HTML.html'), 'utf8');
 const bootstrap = html.match(/<script>([\s\S]*?)<\/script>/)[1];
-const runtime = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)[1];
-const navigation = runtime.slice(runtime.indexOf('function de('), runtime.indexOf('function pe('));
+const navigation = sourceFunctions('goTo');
 const withFont = (source, size) => source.replace(/(\.contents-item\{[^}]*font-size:)\d+px/, `$1${size}px`);
 const stale = withFont(html, 56), latest = withFont(html, 64);
 function stylesOf(source) {
@@ -55,15 +55,15 @@ function setup({protocol = 'https:', responseHtml = latest, ok = true, reject = 
     },
   };
   const controls = new Map();
-  Object.assign(context, {I: 0, u: 'deck', L: null, F: null, $: 0,
+  Object.assign(context, {currentIndex: 0, role: 'deck', timerStart: null, pageTimerStart: null, pageElapsedMs: 0,
     slides: [0, 1].map(index => ({classList: {toggle() {}}, setAttribute() {}, getAttribute() { return `Slide ${index}`; }})),
-    updateContentsCurrent() {}, xe() {}, Ce() {},
-    e(id) { if (!controls.has(id)) controls.set(id, {}); return controls.get(id); },
+    updateContentsCurrent() {}, updateClock() {}, saveState() {},
+    byId(id) { if (!controls.has(id)) controls.set(id, {}); return controls.get(id); },
     history: {state: {}, replaceState(state, title, hash) { location.href = new URL(hash, location.href).href; location.hash = hash; }},
   });
   vm.runInNewContext(bootstrap+'\n'+navigation, context);
   return {styles, calls, events, timers, location, originalHref, dispatched, controls,
-    navigate() { context.de(1); },
+    navigate() { context.goTo(1); },
     advance() { now += 2000; }, hide(value) { hidden = value; }, release() { release(); },
     get reloads() { return reloads; }, get texted() { return texted; }, fire: event => events.get(event)?.()};
 }

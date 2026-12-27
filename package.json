@@ -22,9 +22,10 @@
     "test": "npm run check:html && npm run test:lock && npm run test:structure && npm run test:swap && npm run test:style && npm run test:release"
   },
   "devDependencies": {
-    "playwright": "1.65.1"
+    "playwright": "1.65.1",
+    "terser": "5.51.4"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   }
 }

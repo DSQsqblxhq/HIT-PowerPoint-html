@@ -1,994 +1,2727 @@
-const e=e=>document.getElementById(e),t=e("presenter-console"),n=e("presenter-workspace"),r=new URL(location.href).searchParams,i=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+"-"+Math.random().toString(36).slice(2),s=location.origin+location.pathname,o="hit-presenter-v1",a=o+":window-session:"+s,c=history.state?.[o],l=c?.deckKey===s?c:null;
-let u=["presenter","audience"].includes(r.get("role"))?r.get("role"):!r.has("role")&&["presenter","audience"].includes(l?.role)?l.role:"deck";
-function d(){
-  if("string"==typeof l?.session&&l.session)return l.session;
-  const e=/^hit-(?:deck|presenter|audience)-([a-zA-Z0-9-]+)$/.exec(window.name);
-  if(e)return e[1];
-  if("audience"===u)try{
-    return sessionStorage.getItem(a)}
-  catch{
+/*
+ * HIT-HTML 的放映脚本：翻页、目录、切换风格、演讲者工作台和双屏同步。
+ *
+ * 运行 python tools/build_html.py，本文件压缩后写入 HIT-HTML.html 的最后一段脚本。
+ * 注释和变量名只保留在这里，不会增加 HTML 的大小。
+ *
+ * 以下内容由 HIT-HTML.html 提供：
+ *   THEMES              风格的取值和名称
+ *   CONFIG、NOTES        章节配置和逐页讲稿
+ *   stage、slides        画布和全部页面
+ *   fileAudienceMarkup  双击打开本地文件时，用来写入观众窗口的整页 HTML；其他情况为空
+ *
+ * 同一份页面按 role 充当三种窗口：
+ *   deck       普通放映
+ *   presenter  演讲者工作台
+ *   audience   双屏放映时的观众窗口
+ */
+
+/* ===== 窗口身份与会话 ===== */
+const byId = id => document.getElementById(id);
+const presenterConsole = byId('presenter-console');
+const workspace = byId('presenter-workspace');
+const urlParams = new URL(location.href).searchParams;
+
+// 不支持 crypto.randomUUID 时，改用时间加随机数。
+const createId = () =>
+  globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+
+const deckKey = location.origin + location.pathname;
+const NAMESPACE = 'hit-presenter-v1';
+const sessionKey = NAMESPACE + ':window-session:' + deckKey;
+// 刷新页面后，从 history.state 找回原来的角色和会话。
+const historyEntry = history.state?.[NAMESPACE];
+const savedWindow = historyEntry?.deckKey === deckKey ? historyEntry : null;
+
+// 本窗口的角色。网址参数优先，其次是刷新前的角色。
+let role = ['presenter', 'audience'].includes(urlParams.get('role'))
+  ? urlParams.get('role')
+  : !urlParams.has('role') && ['presenter', 'audience'].includes(savedWindow?.role)
+    ? savedWindow.role
+    : 'deck';
+
+// 同一场演讲的两个窗口共用一个会话编号，刷新后依次从 history.state、窗口名和 sessionStorage 找回。
+function findSession() {
+  if (typeof savedWindow?.session === 'string' && savedWindow.session) {
+    return savedWindow.session;
+  }
+  const match = /^hit-(?:deck|presenter|audience)-([a-zA-Z0-9-]+)$/.exec(window.name);
+  if (match) {
+    return match[1];
+  }
+  if (role === 'audience') {
+    try {
+      return sessionStorage.getItem(sessionKey);
+    } catch {}
+  }
+  return null;
+}
+
+const session = urlParams.get('hit-session') || findSession() || createId();
+const windowId = createId();
+
+function rememberSession() {
+  try {
+    sessionStorage.setItem(sessionKey, session);
+  } catch {}
+  try {
+    window.name = 'hit-' + role + '-' + session;
+  } catch {}
+}
+
+const channelName = NAMESPACE + ':' + deckKey + ':' + session;
+const settingsKey = NAMESPACE + ':settings:' + deckKey;
+const stateKey = channelName + ':state';
+// 本地文件没有可用的来源，只能发给任意来源；收到消息时由 isFromPeer 核对会话编号。
+const peerOrigin = location.protocol === 'file:' || location.origin === 'null' ? '*' : location.origin;
+
+/* ===== 运行状态 ===== */
+let controlsTimer;
+
+// 两个窗口的关系。isPopup：本窗口由对方打开；openedPeer：对方窗口由本窗口打开，结束时负责关闭。
+let isPopup = typeof savedWindow?.popup === 'boolean' ? savedWindow.popup : role !== 'deck' && !!window.opener;
+let peerWindow = role !== 'deck' ? window.opener : null;
+let openedPeer = false;
+let connected = false;
+let lastMessageAt = 0;
+
+// 当前页，从 0 开始。
+let currentIndex = 0;
+
+// 滚轮和触屏。
+let nextWheelAt = 0;
+let touchStart = null;
+
+// 计时：已累计的毫秒数，加上从 timerStart 到现在的时间；timerStart 为 null 表示暂停。
+// autoTimerPending：观众窗口第一次进入全屏时自动开始计时。
+let elapsedMs = 0;
+let timerStart = null;
+let pageElapsedMs = 0;
+let pageTimerStart = null;
+let autoTimerPending = false;
+
+// 屏幕。screenDetails 是 getScreenDetails() 的结果，未授权时为 null；screenChoice 是工作台里选的播放屏幕。
+let screenDetails = null;
+let screenRequest = null;
+let screenChoice = 'auto';
+// 观众窗口应在的位置，只在观众窗口里使用。
+let audienceBox = null;
+let screenAccessDenied = false;
+
+// 工作台打开、放置观众窗口的过程。fullscreenOnPlace：下一次放置时同时请求全屏。
+let openingAudience = false;
+let placementPaused = false;
+let fullscreenOnPlace = false;
+
+// 观众窗口上报的位置和全屏状态。
+let audienceGeometry = null;
+let audienceFullscreen = false;
+// 自动选屏时上次用的屏幕，避免观众窗口在几块副屏之间来回跳。
+let autoScreenKey = null;
+// 每次重新放置，placementRun 加一，之前还在等待的步骤随之作废。
+let placementTimer = null;
+let placementRun = 0;
+
+// 工作台发出、还没有结果的副屏全屏请求，以及要显示的提示。
+let fullscreenRequest = null;
+let fullscreenNotice = '';
+
+// 正在使用的观众窗口编号。
+let audienceId = null;
+
+// 正在进行的换屏：{id, phase, initiator, timer, fullscreen}。
+let swap = null;
+let finishedSwapId = '';
+// 已被替换的观众窗口，之后收到它们的消息一律忽略。
+const formerAudienceIds = new Set();
+
+// 消息编号与通道。
+let messageCount = 0;
+let channel = null;
+
+// 演讲者工作台。
+let presenterBuilt = false;
+let cardLayout = null;
+let noteFontSize = 19;
+// 同一条消息会从几条通道重复到达，按编号去重。
+const seenMessageIds = new Set();
+const cards = [...workspace.querySelectorAll('.p-card')];
+
+/* ===== 本机存储 ===== */
+// 浏览器禁用存储时读写会抛错，一律忽略：只影响设置能否保存，不影响放映。
+function readStorage(key) {
+  try {
+    return JSON.parse(localStorage.getItem(key));
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {}
+}
+
+const savedSettings = readStorage(settingsKey);
+
+function saveSettings() {
+  writeStorage(settingsKey, {fontSize: noteFontSize, layout: cardLayout});
+}
+
+/* ===== 画面缩放、翻页与目录 ===== */
+function pageFromHash() {
+  const match = /^#\/(\d+)$/.exec(location.hash);
+  return match ? Number(match[1]) : 0;
+}
+
+// 画布固定为 1920×1080，按窗口大小等比缩放并居中。
+function fitStage() {
+  if (role === 'presenter') {
+    fitPreviews();
+    return;
+  }
+  const scale = Math.max(0, Math.min(innerWidth / CONFIG.width, innerHeight / CONFIG.height));
+  stage.style.transform = `translate(${(innerWidth - CONFIG.width * scale) / 2}px,${(innerHeight - CONFIG.height * scale) / 2}px) scale(${scale})`;
+}
+
+// 在目录页标出当前章节（-1 为总览），并设置波形亮到哪里。
+// 章节区左右各留 120px；底图的竖条间距 12px、宽 6px，亮暗分界要落在两根竖条之间。
+function setContentsCurrent(page, current) {
+  const total = CONFIG.sections.length;
+  if (current < 0) {
+    page.removeAttribute('data-current');
+  } else {
+    page.dataset.current = current;
+  }
+  page.style.setProperty(
+    '--contents-progress',
+    current < 0 || current + 1 >= total
+      ? '100%'
+      : (12 * Math.floor((120 + (1680 * (current + 1)) / total) / 12) - 6) / 19.2 + '%',
+  );
+  page
+    .querySelectorAll('.contents-item')
+    .forEach((item, index) => item.setAttribute('aria-current', String(index === current)));
+}
+
+// 总览目录页：讲到某一章时标出该章；回到目录页之前（例如封面）恢复总览。
+function updateContentsCurrent() {
+  const section = Number(slides[currentIndex].dataset.section);
+  slides.forEach((page, index) => {
+    if (page.matches(".blueprint-contents[data-section='-1']")) {
+      if (section >= 0) {
+        setContentsCurrent(page, section);
+      } else if (currentIndex < index) {
+        setContentsCurrent(page, -1);
+      }
     }
-  return null}
-const p=r.get("hit-session")||d()||i(),f=i();
-function h(){
-  try{
-    sessionStorage.setItem(a,p)}
-  catch{
-    }
-  try{
-    window.name="hit-"+u+"-"+p}
-  catch{
+  });
+}
+
+// 翻到第 index 页（从 0 开始）。
+// updateHash：写入网址；broadcast：通知对方窗口；restartPageTimer：换页时本页计时归零。
+function goTo(index, updateHash = true, broadcast = true, restartPageTimer = true) {
+  const target = Math.max(0, Math.min(Number.isFinite(index) ? Math.floor(index) : 0, slides.length - 1));
+  if (target !== currentIndex && restartPageTimer) {
+    pageElapsedMs = 0;
+    pageTimerStart = timerStart === null ? null : Date.now();
+  }
+  currentIndex = target;
+  // HIT-HTML.html 第一段脚本据此核对在线样式。
+  window.dispatchEvent(new Event('hit-slidechange'));
+  updateContentsCurrent();
+  if (
+    document.activeElement?.closest('#stage .slide') !== slides[currentIndex] &&
+    document.activeElement?.closest('#stage .slide')
+  ) {
+    document.activeElement.blur();
+  }
+  slides.forEach((slide, slideIndex) => {
+    const active = slideIndex === currentIndex;
+    slide.classList.toggle('active', active);
+    slide.setAttribute('aria-hidden', String(!active));
+    slide.inert = !active;
+  });
+  byId('counter').textContent = `${currentIndex + 1} / ${slides.length}`;
+  byId('prev').disabled = currentIndex === 0;
+  byId('next').disabled = currentIndex === slides.length - 1;
+  byId('announcement').textContent =
+    `第 ${currentIndex + 1} 页，共 ${slides.length} 页，${slides[currentIndex].getAttribute('aria-label')}`;
+  if (role === 'presenter') {
+    renderPresenter();
+  }
+  updateClock();
+  if (updateHash && location.hash !== '#/' + currentIndex) {
+    history.replaceState(history.state, '', '#/' + currentIndex);
+  }
+  if (broadcast) {
+    if (role === 'presenter') {
+      sendState();
+    } else if (role === 'audience') {
+      send('navigate', {index: currentIndex});
     }
   }
-const m=o+":"+s+":"+p,g=o+":settings:"+s,w=m+":state",v="file:"===location.protocol||"null"===location.origin?"*":location.origin;
-let y,b="boolean"==typeof l?.popup?l.popup:"deck"!==u&&!!window.opener,x="deck"!==u?window.opener:null,E=!1,k=!1,S=0,I=0,N=0,C=null,M=0,L=null,$=0,F=null,T=!1,A=null,O=null,q="auto",z=null,D=!1,G=!1,P=!1,R=!1,H=null,U=!1,W=null,Y=null,B=0,K=null,X="",j=null,J=null,V="";
-const Z=new Set;
-let _=0,Q=null,ee=!1,te=null,ne=19;
-const re=new Set,ie=[...n.querySelectorAll(".p-card")];
-function se(e){
-  try{
-    return JSON.parse(localStorage.getItem(e))}
-  catch{
-    return null}
+  saveState();
+}
+
+function turnPage(step) {
+  goTo(currentIndex + step);
+}
+
+// 显示底部控制栏，1.7 秒后隐藏。
+function showControls() {
+  if (role !== 'presenter') {
+    document.body.classList.add('controls-visible');
+    clearTimeout(controlsTimer);
+    controlsTimer = setTimeout(() => document.body.classList.remove('controls-visible'), 1700);
   }
-function oe(e,t){
-  try{
-    localStorage.setItem(e,JSON.stringify(t))}
-  catch{
-    }
+}
+
+/* ===== 切换风格 ===== */
+// 只改当前窗口的 data-cover 和网址参数，不改动文件。
+let themeTimer = 0;
+
+function setTheme(theme) {
+  const root = document.documentElement;
+  if (!Object.hasOwn(THEMES, theme) || theme === root.dataset.cover) {
+    return;
   }
-const ae=se(g);
-function ce(){
-  oe(g,{
-    fontSize:ne,layout:te}
-  )}
-function le(){
-  const e=/^#\/(\d+)$/.exec(location.hash);
-  return e?Number(e[1]):0}
-function ue(){
-  if("presenter"===u)return void De();
-  const e=Math.max(0,Math.min(innerWidth/CONFIG.width,innerHeight/CONFIG.height));
-  stage.style.transform=`translate(${(innerWidth-CONFIG.width*e)/2}px,${(innerHeight-CONFIG.height*e)/2}px) scale(${e})`}
-function setContentsCurrent(page,current){
-  const total=CONFIG.sections.length;
-  current<0?page.removeAttribute("data-current"):page.dataset.current=current,page.style.setProperty("--contents-progress",current<0||current+1>=total?"100%":(12*Math.floor((120+1680*(current+1)/total)/12)-6)/19.2+"%"),page.querySelectorAll(".contents-item").forEach((item,index)=>item.setAttribute("aria-current",String(index===current)))}
-function updateContentsCurrent(){
-  const section=Number(slides[I].dataset.section);
-  slides.forEach((page,index)=>{
-    page.matches(".blueprint-contents[data-section='-1']")&&(section>=0?setContentsCurrent(page,section):I<index&&setContentsCurrent(page,-1))}
-  )}
-function de(t,n=!0,r=!0,i=!0){
-  const s=Math.max(0,Math.min(Number.isFinite(t)?Math.floor(t):0,slides.length-1));
-  s!==I&&i&&($=0,F=null===L?null:Date.now()),I=s,window.dispatchEvent(new Event("hit-slidechange")),updateContentsCurrent(),document.activeElement?.closest("#stage .slide")!==slides[I]&&document.activeElement?.closest("#stage .slide")&&document.activeElement.blur(),slides.forEach((e,t)=>{
-    const n=t===I;
-    e.classList.toggle("active",n),e.setAttribute("aria-hidden",String(!n)),e.inert=!n}
-  ),e("counter").textContent=`${I+1} / ${slides.length}`,e("prev").disabled=0===I,e("next").disabled=I===slides.length-1,e("announcement").textContent=`第 ${I+1} 页，共 ${slides.length} 页，${slides[I].getAttribute("aria-label")}`,"presenter"===u&&Ge(),xe(),n&&location.hash!=="#/"+I&&history.replaceState(history.state,"","#/"+I),r&&("presenter"===u?$e():"audience"===u&&Le("navigate",{
-    index:I}
-  )),Ce()}
-function pe(e){
-  de(I+e)}
-function fe(){
-  "presenter"!==u&&(document.body.classList.add("controls-visible"),clearTimeout(y),y=setTimeout(()=>document.body.classList.remove("controls-visible"),1700))}
-let themeTimer=0;
-function setTheme(theme){
-  const root=document.documentElement;
-  if(!Object.hasOwn(THEMES,theme)||theme===root.dataset.cover)return;
-  root.dataset.cover=theme;
-  const url=new URL(location.href);
-  url.searchParams.set("theme",theme);
-  try{
-    history.replaceState(history.state,"",url.href)}
-  catch{
-    }
-  }
-function switchTheme(){
-  const names=Object.keys(THEMES),theme=names[(names.indexOf(document.documentElement.dataset.cover)+1)%names.length],panel=e("theme-switch");
+  root.dataset.cover = theme;
+  const url = new URL(location.href);
+  url.searchParams.set('theme', theme);
+  try {
+    history.replaceState(history.state, '', url.href);
+  } catch {}
+}
+
+// 按 T：换到下一种风格，并通知对方窗口。
+function switchTheme() {
+  const names = Object.keys(THEMES);
+  const theme = names[(names.indexOf(document.documentElement.dataset.cover) + 1) % names.length];
+  const panel = byId('theme-switch');
   setTheme(theme);
-  "audience"===u?Le("theme",{
-    theme}
-  ):$e();
-  panel.replaceChildren(...names.map(name=>{
-    const item=document.createElement("span");
-    item.textContent=THEMES[name],item.setAttribute("aria-current",String(name===theme));
-    return item}
-  ));
-  panel.classList.add("visible"),clearTimeout(themeTimer),themeTimer=setTimeout(()=>panel.classList.remove("visible"),1600);
-  e("announcement").textContent=`已切换为${THEMES[theme]}`}
-function he(e){
-  return slides[e]?.querySelector("h1,h2")?.textContent.trim()||slides[e]?.getAttribute("aria-label")||`第 ${e+1} 页`}
-function me(e){
-  return NOTES[e]||{
-    text:"在此填写本页讲稿。请在 NOTES 中添加对应条目。",source:"",references:[]}
+  if (role === 'audience') {
+    send('theme', {theme});
+  } else {
+    sendState();
   }
-function ge(e){
-  const t=Number(NOTES[e]?.seconds);
-  return Number.isFinite(t)&&t>0?t:0}
-function we(){
-  return slides.reduce((e,t,n)=>e+ge(n),0)}
-function ve(e){
-  return`${Math.floor(e/60).toString().padStart(2,"0")}:${Math.floor(e%60).toString().padStart(2,"0")}`}
-function ye(e){
-  return`${Math.floor(e/3600).toString().padStart(2,"0")}:${Math.floor(e/60%60).toString().padStart(2,"0")}:${Math.floor(e%60).toString().padStart(2,"0")}`}
-function be(e,t){
-  e.replaceChildren(),String(t||"本页尚未填写讲稿。").split(/\n\s*\n/).forEach(t=>{
-    const n=document.createElement("p"),r=/^【([^】]+)】/.exec(t);
-    if(r){
-      const e=document.createElement("strong");
-      e.textContent=r[1],n.append(e,document.createTextNode(t.slice(r[0].length)))}
-    else n.textContent=t;
-    e.append(n)}
-  )}
-function xe(){
-  const t=Date.now(),n=(M+(null===L?0:Math.max(0,t-L)))/1e3,r=($+(null===F?0:Math.max(0,t-F)))/1e3,i=we()>0&&n>we();
-  e("presenter-elapsed").textContent=ye(n),e("presenter-elapsed").classList.toggle("over-budget",i),e("presenter-clock").textContent=(new Date).toLocaleTimeString("zh-CN",{
-    hour12:!1}
-  ),e("presenter-page-time").textContent=`本页已用 ${ve(r)}${ge(I)?" / "+ve(ge(I)):""}`,e("presenter-page-time").classList.toggle("over-budget",ge(I)>0&&r>ge(I));
-  const s=null!==L?"暂停":M>0?"继续":"开始计时";
-  e("presenter-timer-toggle").textContent=s}
-function Ee(){
-  null===L&&(L=Date.now(),F=L,T=!1,xe(),$e(),Ce())}
-function ke(){
-  if(T=!1,null===L)Ee();
-  else{
-    const e=Date.now();
-    M+=Math.max(0,e-L),$+=null===F?0:Math.max(0,e-F),L=null,F=null,xe(),$e(),Ce()}
-  }
-function Se(){
-  M=0,L=null,$=0,F=null,T=!1,xe(),$e(),Ce()}
-function Ie(){
-  return{
-    index:I,elapsedMs:M,timerStart:L,pageElapsedMs:$,pageTimerStart:F,autoTimerPending:T}
-  }
-function Ne(e){
-  if(e&&Number.isFinite(e.index)){
-    for(const t of["elapsedMs","pageElapsedMs"])if(!Number.isFinite(e[t])||e[t]<0)return;
-    for(const t of["timerStart","pageTimerStart"])if(null!==e[t]&&!Number.isFinite(e[t]))return;
-    M=e.elapsedMs,L=e.timerStart,$=e.pageElapsedMs,F=e.pageTimerStart,T=!!e.autoTimerPending,de(e.index,!0,!1,!1)}
-  }
-function Ce(){
-  "presenter"===u&&oe(w,Ie())}
-function Me(e,t={
-  }
-){
-  return{
-    namespace:o,deckKey:s,session:p,sender:f,id:f+":"+ ++_,role:u,type:e,...t}
-  }
-function Le(e,t={
-  }
-){
-  if("deck"===u)return;
-  const n=Me(e,t);
-  try{
-    Q?.postMessage(n)}
-  catch{
-    }
-  try{
-    x&&!x.closed&&x.postMessage(n,v)}
-  catch{
-    }
-  try{
-    localStorage.setItem(m,JSON.stringify(n))}
-  catch{
-    }
-  }
-function $e(){
-  "presenter"===u&&Le("state",{
-    state:Ie(),theme:document.documentElement.dataset.cover}
-  )}
-function Fe(e){
-  return e&&e.namespace===o&&e.deckKey===s&&e.session===p&&e.sender!==f&&"string"==typeof e.id&&"string"==typeof e.type}
-function Te(t){
-  k=t,e("presenter-status").classList.toggle("connected",t),e("presenter-status").textContent=t?U?"播放窗已连接 · 全屏放映":"播放窗已连接 · 同步放映":"播放窗未连接",yt()}
-function Ae(){
-  return{
-    x:window.screenX,y:window.screenY,width:window.outerWidth,height:window.outerHeight}
-  }
-function Oe(){
-  "audience"===u&&Le("geometry",{
-    geometry:Ae(),fullscreen:!!document.fullscreenElement}
-  )}
-function qe(e){
-  if(!Fe(e)||re.has(e.id)||"deck"===u)return;
-  if("presenter"===u&&"audience"===e.role){
-    if(Z.has(e.sender))return;
-    "closing"!==e.type&&(j=e.sender)}
-  re.add(e.id),re.size>240&&re.delete(re.values().next().value);
-  const t=k;
-  switch(S=Date.now(),u!==e.role&&Te(!0),e.type){
-    case"ready":case"heartbeat":if(J)break;
-    "presenter"===u&&"audience"===e.role&&(U=!!e.fullscreen,H=e.geometry||H,Te(!0),"ready"!==e.type&&t||($e(),P||at()),U&&T&&Ee());
-    break;
-    case"navigate":"presenter"===u&&Number.isFinite(e.index)&&de(e.index);
-    break;
-    case"state":"audience"===u&&(setTheme(e.theme),Ne(e.state));
-    break;
-    case"theme":"presenter"===u&&(setTheme(e.theme),$e());
-    break;
-    case"geometry":"presenter"===u&&(H=e.geometry||null,U=!!e.fullscreen,Te(!0),ct());
-    break;
-    case"fullscreen":"presenter"===u&&(U=!!e.fullscreen,U?ht(!0):(Te(!0),ct()));
-    break;
-    case"place":"audience"!==u||J&&"commit"!==J.phase||pt(e.box,!!e.fullscreen,e.requestId);
-    break;
-    case"placement-ready":"presenter"===u&&K?.id===e.requestId&&(H=e.geometry||H,K.placement?.(!!e.placed));
-    break;
-    case"fullscreen-request":"audience"!==u||J&&"commit"!==J.phase||(ut(e.box)&&(tt(),z=e.box),fe(),ft(!0).then(t=>Le("fullscreen-result",{
-      requestId:e.id,fullscreen:t}
-    )));
-    break;
-    case"fullscreen-result":"presenter"===u&&K?.id===e.requestId&&ht(!!e.fullscreen);
-    break;
-    case"web-swap-begin":"presenter"===u&&!J&&xt(e.swapId,"web",e.sender);
-    break;
-    case"web-swap":"audience"===u&&webSwapAudience(e);
-    break;
-    case"web-swap-result":"presenter"===u&&webSwapComplete(e);
-    break;
-    case"web-swap-done":"audience"===u&&J?.id===e.swapId&&(bt(),Oe());
-    break;
-    case"swap-request":"presenter"===u&&kt(e.swapId,e.sender,!!e.fullscreen);
-    break;
-    case"swap-prepare":"audience"===u&&"presenter"===e.role&&St(e);
-    break;
-    case"swap-ready":"presenter"===u&&J?.id===e.swapId&&"prepare"===J.phase&&It(!!e.fullscreen);
-    break;
-    case"swap-commit":V===e.swapId?Le("swap-done",{
-      swapId:e.swapId}
-    ):"audience"===u&&"presenter"===e.role&&J?.id===e.swapId&&Nt(e);
-    break;
-    case"swap-done":if("audience"===u&&J?.id===e.swapId&&"commit"===J.phase){
-      const e=J;
-      bt(),Oe(),e.fullscreen&&e.initiator===f&&ft().then(e=>Le("swap-fullscreen-result",{
-        fullscreen:e}
-      ))}
-    break;
-    case"swap-fullscreen-result":"presenter"!==u||e.fullscreen||Ke("已换屏；浏览器未允许自动全屏，请点击「副屏全屏」继续。");
-    break;
-    case"swap-abort":J?.id===e.swapId&&(bt(),"presenter"===u&&Ke("换屏未完成，请检查播放窗口后重试。"));
-    break;
-    case"end":if(bt(),vt("deck"),Te(!1),x=null,b)try{
-      window.close()}
-    catch{
-      }
-    break;
-    case"closing":"audience"===u&&"commit"===J?.phase&&vt("presenter"),bt(),Te(!1),"presenter"===u&&Ke("播放窗口已断开，可点击「打开播放窗」继续。")}
-  }
-ae&&"object"==typeof ae&&(Number.isFinite(ae.fontSize)&&(ne=Math.max(14,Math.min(34,ae.fontSize))),ae.layout&&"object"==typeof ae.layout&&(te=ae.layout)),slides.forEach((t,n)=>{
-  t.prepend(e("brand-header").content.cloneNode(!0)),t.append(e("brand-footer").content.cloneNode(!0)),t.querySelector(".page-number").textContent=String(n+1);
-  const r=Number(t.dataset.section);
-  CONFIG.sections.forEach((e,n)=>{
-    const i=document.createElement("button");
-    i.type="button",i.className="chapter-link",i.textContent=e.title,i.dataset.target=e.page-1,i.setAttribute("aria-current",String(n===r)),t.querySelector(".chapter-nav").append(i)}
-  )}
-),document.querySelectorAll("[data-chapter-name]").forEach(e=>{
-  const t=CONFIG.sections[Number(e.dataset.chapterName)];
-  t&&(e.textContent=t.title)}
-),document.querySelectorAll(".contents-list").forEach(list=>{
-  const page=list.closest(".slide"),total=CONFIG.sections.length,longest=Math.max(...CONFIG.sections.map(t=>[...t.title].reduce((n,c)=>n+(c>"\u2e7f"?1:.55),0))),size=Math.max(total>5?48:56,Math.min(80,Math.floor((1680/total-56)/longest)));
-  CONFIG.sections.forEach((t,n)=>{
-    const item=document.createElement("a"),index=document.createElement("span"),name=document.createElement("span");
-    item.className="contents-item",item.href="#/"+(t.page-1),item.dataset.target=t.page-1,item.dataset.sectionIndex=n,item.style.fontSize=size+"px",index.className="contents-index",index.textContent=String(n+1).padStart(2,"0"),name.className="contents-name",t.title.trim().split(/\s+/).forEach((word,k)=>{
-      const part=document.createElement("b");
-      part.textContent=word,name.append(k?" ":"",part)}
-    ),item.append(index,name),list.append(item)}
-  ),setContentsCurrent(page,Number(page.dataset.section))}
-);
-try{
-  Q=new BroadcastChannel(m),Q.onmessage=e=>qe(e.data)}
-catch{
-  }
-function ze(e,t,n){
-  if(e.dataset.index===String(t))return;
-  e.dataset.index=String(t);
-  const r=slides[t].cloneNode(!0),i=new Map;
-  for(const e of[r,...r.querySelectorAll("[id]")])if(e.id){
-    const t=e.id;
-    e.id=n+"-"+t,i.set(t,e.id)}
-  for(const e of[r,...r.querySelectorAll("*")])for(const t of[...e.attributes]){
-    let n=t.value.replace(/url\(#([^)]*)\)/g,(e,t)=>i.has(t)?"url(#"+i.get(t)+")":e);
-    ("href"===t.name||"xlink:href"===t.name)&&n.startsWith("#")&&i.has(n.slice(1))&&(n="#"+i.get(n.slice(1))),"aria-labelledby"!==t.name&&"aria-describedby"!==t.name||(n=n.split(" ").map(e=>i.get(e)||e).join(" ")),n!==t.value&&e.setAttribute(t.name,n)}
-  r.classList.add("active"),r.inert=!0,r.setAttribute("aria-hidden","true"),e.replaceChildren(r)}
-function De(){
-  if("presenter"===u)for(const t of["current","next"]){
-    const n=e("preview-"+t),r=e("preview-"+t+"-stage"),i=n.clientWidth,s=n.clientHeight,o=Math.min(i/CONFIG.width,s/CONFIG.height);
-    r.style.transform=`translate(${(i-CONFIG.width*o)/2}px,${(s-CONFIG.height*o)/2}px) scale(${o})`}
-  }
-function Ge(){
-  const t=me(I),n=I===slides.length-1;
-  ze(e("preview-current-stage"),I,"hit-current"),ze(e("preview-next-stage"),Math.min(I+1,slides.length-1),"hit-next"),e("presenter-current-label").textContent=`${I+1} / ${slides.length}`,e("presenter-next-label").textContent=n?"放映结束":`第 ${I+2} 页 · 点击翻页`,e("presenter-end").hidden=!n,e("preview-next").disabled=n,e("presenter-counter").textContent=`${I+1} / ${slides.length}`,e("presenter-prev").disabled=0===I,e("presenter-next").disabled=n,e("presenter-slide").value=String(I),e("presenter-progress").max=slides.length,e("presenter-progress").value=I+1,e("presenter-total-budget").textContent=we()?"总预算 "+ve(we()):"总预算未设置";
-  const r=e("presenter-script");
-  be(r,t.text);
-  const i=document.createElement("div");
-  if(i.className="p-note-title",i.textContent=`${String(I+1).padStart(2,"0")} / ${he(I)}`,r.prepend(i),t.source){
-    const e=document.createElement("p");
-    e.className="p-note-source",e.textContent=t.source,r.append(e)}
-  if(Array.isArray(t.references)&&t.references.length){
-    const e=document.createElement("details"),n=document.createElement("summary");
-    n.textContent="本页引用文献",e.append(n),t.references.forEach(t=>{
-      const n=document.createElement("p");
-      n.textContent=t,e.append(n)}
-    ),r.append(e)}
-  r.scrollTop=0,r.style.setProperty("--p-note-size",ne+"px"),e("presenter-words").textContent=`讲稿 ${Array.from(String(t.text||"").replace(/\s/g,"")).length} 字`,e("presenter-page-budget").textContent=ge(I)?"本页建议 "+ge(I)+" 秒":"本页未设时长",De()}
-function Pe(){
-  if(ee)return;
-  ee=!0;
-  const t=slides[0].querySelector(".cover-brand svg")?.cloneNode(!0);
-  if(t&&(t.removeAttribute("id"),e("presenter-brand").append(t)),slides.forEach((t,n)=>{
-    const r=document.createElement("option");
-    r.value=String(n),r.textContent=`第 ${n+1} 页 · ${he(n)}`,e("presenter-slide").append(r)}
-  ),Be(),"ResizeObserver"in window){
-    const t=new ResizeObserver(()=>De());
-    t.observe(e("preview-current")),t.observe(e("preview-next")),new ResizeObserver(()=>We()).observe(n)}
-  }
-function Re(){
-  return innerWidth>900&&innerHeight>640}
-window.addEventListener("message",e=>{
-  e.origin!==location.origin&&("file:"!==location.protocol||"null"!==e.origin&&"file://"!==e.origin)||Fe(e.data)&&(x&&!x.closed&&e.source!==x&&e.source!==window.opener||(e.source&&(x=e.source),qe(e.data)))}
-),window.addEventListener("storage",e=>{
-  if(e.key===m&&e.newValue)try{
-    qe(JSON.parse(e.newValue))}
-  catch{
-    }
-  }
-);
-const He={
-  current:{
-    x:0,y:0,w:.61,h:.64}
-  ,next:{
-    x:.625,y:0,w:.375,h:.37}
-  ,script:{
-    x:.625,y:.39,w:.375,h:.61}
-  ,timer:{
-    x:0,y:.66,w:.61,h:.34}
-  }
-,Ue=(e,t,n)=>Math.max(t,Math.min(e,n));
-function We(){
-  if("presenter"!==u)return;
-  if(!Re())return void De();
-  const{
-    width:e,height:t}
-  =n.getBoundingClientRect();
-  ie.forEach(n=>{
-    let r=te?.[n.dataset.card]||He[n.dataset.card];
-    r&&["x","y","w","h"].every(e=>Number.isFinite(r[e]))||(r=He[n.dataset.card]);
-    const i=Ue(r.w*e,Math.min(230,e),e),s=Ue(r.h*t,Math.min(150,t),t);
-    Object.assign(n.style,{
-      left:Ue(r.x*e,0,e-i)+"px",top:Ue(r.y*t,0,t-s)+"px",width:i+"px",height:s+"px"}
-    )}
-  ),De()}
-function Ye(){
-  const e=n.getBoundingClientRect();
-  e.width&&e.height&&(te={
-    }
-  ,ie.forEach(t=>{
-    const n=t.getBoundingClientRect();
-    te[t.dataset.card]={
-      x:(n.left-e.left)/e.width,y:(n.top-e.top)/e.height,w:n.width/e.width,h:n.height/e.height}
-    }
-  ),ce())}
-function Be(){
-  ie.forEach(e=>{
-    for(const[t,r]of[[".p-card-head",!1],[".p-resize",!0]]){
-      const i=e.querySelector(t);
-      i.addEventListener("pointerdown",t=>{
-        if(!Re()||0!==t.button||t.target.closest("button,select,a"))return;
-        t.preventDefault(),i.setPointerCapture(t.pointerId);
-        const s=n.getBoundingClientRect(),o=e.getBoundingClientRect(),a=o.left-s.left,c=o.top-s.top,l=t.clientX,u=t.clientY;
-        function d(n){
-          if(n.pointerId!==t.pointerId)return;
-          const i=n.clientX-l,d=n.clientY-u;
-          r?(e.style.width=Ue(o.width+i,230,s.width-a)+"px",e.style.height=Ue(o.height+d,150,s.height-c)+"px"):(e.style.left=Ue(a+i,0,s.width-o.width)+"px",e.style.top=Ue(c+d,0,s.height-o.height)+"px"),De()}
-        function p(n){
-          n.pointerId===t.pointerId&&(e.classList.remove("resizing","dragging"),i.removeEventListener("pointermove",d),i.removeEventListener("pointerup",p),i.removeEventListener("pointercancel",p),Ye())}
-        e.classList.add(r?"resizing":"dragging"),i.addEventListener("pointermove",d),i.addEventListener("pointerup",p),i.addEventListener("pointercancel",p)}
-      )}
-    }
-  )}
-function Ke(t){
-  e("presenter-notice").textContent=t}
-function Xe(e){
-  return[e.availLeft??e.left??0,e.availTop??e.top??0,e.availWidth??e.width,e.availHeight??e.height].join(":")}
-function je(){
-  const t=e("presenter-screen");
-  t.replaceChildren(new Option("自动选择副屏","auto")),A&&Array.from(A.screens).forEach((e,n)=>{
-    t.append(new Option((e.label||"屏幕 "+(n+1))+(e===A.currentScreen?" · 当前窗口所在屏":""),Xe(e)))}
-  ),Array.from(t.options).some(e=>e.value===q)||(q="auto"),t.value=q}
-function Je(){
-  return A?Promise.resolve(A):O||("function"==typeof window.getScreenDetails&&window.isSecureContext?(O=window.getScreenDetails().then(e=>(D=!1,A=e,je(),e.addEventListener?.("screenschange",()=>{
-    je(),"presenter"===u&&(W=null,at(),ct())}
-  ),e.addEventListener?.("currentscreenchange",()=>je()),e)).catch(()=>(D=!0,null)).finally(()=>{
-    O=null}
-  ),O):(D=!0,Promise.resolve(null)))}
-function Ve(){
-  if(!A?.screens?.length)return null;
-  const e=Array.from(A.screens);
-  if("auto"!==q){
-    const t=e.find(e=>Xe(e)===q);
-    if(t)return t}
-  if(W){
-    const t=e.find(e=>Xe(e)===W);
-    if(t)return t}
-  const t=A.currentScreen;
-  return e.find(e=>Xe(e)!==Xe(t||window.screen))||t||e[0]}
-function Ze(e){
-  return e?{
-    left:Number(e.availLeft??e.left??0),top:Number(e.availTop??e.top??0),width:Number(e.availWidth||e.width||1280),height:Number(e.availHeight||e.height||800),label:e.label||"所选屏幕"}
-  :null}
-function _e(e){
-  const t=Ze(e||window.screen),n=Math.min(t.width,Math.max(400,Math.floor(.9*t.width))),r=Math.min(t.height,Math.max(300,Math.floor(.88*t.height)));
-  return{
-    left:Math.round(t.left+(t.width-n)/2),top:Math.round(t.top+(t.height-r)/2),width:n,height:r,label:t.label,screenLeft:t.left,screenTop:t.top,screenWidth:t.width,screenHeight:t.height}
-  }
-function Qe(e,t){
-  if(!ut(e)||!t||![t.x,t.y,t.width,t.height].every(Number.isFinite))return!1;
-  const n=e.screenLeft??e.left,r=e.screenTop??e.top,i=e.screenWidth??e.width,s=e.screenHeight??e.height,o=t.x+t.width/2,a=t.y+t.height/2;
-  return o>=n&&o<n+i&&a>=r&&a<r+s}
-function et(e,t){
-  if(e&&ut(t)){
-    try{
-      e.resizeTo(t.width,t.height)}
-    catch{
-      }
-    try{
-      e.moveTo(t.left,t.top)}
-    catch{
-      }
-    }
-  }
-function tt(){
-  B++,clearTimeout(Y),Y=null}
-function nt(t="audience"){
-  const e=new URL(location.href);
-  return e.searchParams.delete("hit-session"),e.searchParams.set("role",t),e.hash="/"+I,e.href}
-function rt(e){
-  const t=e.document;
-  t.open(),e.history.replaceState(null,"",nt()),t.write(fileAudienceMarkup),t.close()}
-function it(){
-  j&&(Z.add(j),Z.size>64&&Z.delete(Z.values().next().value)),j=null}
-function st(e){
-  try{
-    if(e.document.getElementById("stage"))return!0}
-  catch{
-    }
-  if(b&&!E)return null;
-  const t=H,n=Ve()?_e(Ve()):t&&[t.x,t.y,t.width,t.height].every(Number.isFinite)&&t.width>0&&t.height>0?{
-    left:t.x,top:t.y,width:t.width,height:t.height}
-  :_e(null),r=window.open("about:blank","_blank",`popup=yes,left=${n.left},top=${n.top},width=${n.width},height=${n.height}`);
-  if(!r)throw new Error("播放窗口被拦截");
-  r.name="hit-audience-"+p,it(),x=r,E=!0,b&&(b=!1,wt(u)),U=!1,Te(!1),rt(r),et(r,n);
-  try{
-    e.close()}
-  catch{
-    }
-  try{
-    window.focus()}
-  catch{
-    }
-  return!1}
-async function openWebPresenter(screen,box){
-  if("https:"!==location.protocol||b||x&&!x.closed||!screen||!A||A.screens.length<2||screen===A.currentScreen||!document.documentElement.requestFullscreen)return!1;
-  if(!navigator.userActivation?.isActive)return R=!1,Ke("屏幕权限已就绪，请点击「打开播放窗」开始双屏全屏放映。"),!0;
-  const home=_e(A.currentScreen),here=Ae();
-  Qe(home,here)&&(home.left=here.x,home.top=here.y,home.width=Math.min(here.width,home.screenWidth),home.height=Math.min(here.height,home.screenHeight));
-  Ce(),it(),R=!1,z=box,vt("audience");
-  try{
-    await document.documentElement.requestFullscreen({
-      screen,navigationUI:"hide"}
-    );
-    if("audience"!==u)return!0;
-    x=window.open(nt("presenter"),"hit-presenter-"+p,`popup=yes,left=${home.left},top=${home.top},width=${home.width},height=${home.height}`);
-    if(!x)throw new Error("Popup blocked");
-    E=!0,U=!1,Te(!1);
-    try{
-      x.focus()}
-    catch{
-      }
-    Le("ready",{
-      geometry:Ae(),fullscreen:!!document.fullscreenElement}
-    );
-    return!0}
-  catch{
-    if(document.fullscreenElement)try{
-      await document.exitFullscreen()}
-    catch{
-      }
-    return z=null,vt("presenter"),Ke("浏览器未完成双屏全屏放映，请允许弹窗后点击「打开播放窗」重试。"),!0}
-  }
-async function ot(){
-  if("presenter"!==u||G)return;
-  G=!0,P=!0,R=!0,K?.placement?.(!1),K?.timer&&clearTimeout(K.timer),K=null,X="",e("presenter-fullscreen").disabled=!1;
-  const t=e("presenter-open");
-  t.disabled=!0,t.textContent="等待屏幕权限",Ke("请先处理浏览器的屏幕权限询问，随后打开播放窗口。");
-  try{
-    if(await Je(),"presenter"!==u)return;
-    const e=Ve();
-    e||(R=!1),W=e?Xe(e):null;
-    const t=_e(e);
-    if(await openWebPresenter(e,t))return;
-    if(x&&!x.closed||(it(),x=window.open(fileAudienceMarkup?"about:blank":nt(),"hit-audience-"+p,`popup=yes,left=${t.left},top=${t.top},width=${t.width},height=${t.height}`),E=!!x,E&&b&&(b=!1,wt(u)),Te(!1),x&&fileAudienceMarkup&&rt(x)),!x)return R=!1,void Ke("屏幕权限询问已结束。浏览器拦截了播放窗口，请点击「打开播放窗」继续。");
-    et(x,t);
-    try{
-      x.focus()}
-    catch{
-      }
-    P=!1,ct(),k&&at();
-    try{
-      window.focus()}
-    catch{
-      }
-    }
-  finally{
-    P=!1,G=!1,t.disabled=!1,t.textContent="打开播放窗"}
-  }
-function at(){
-  if("presenter"!==u||!k||P||"web"===J?.phase)return;
-  const e=Ve(),t=e?_e(e):null;
-  e&&"auto"===q&&(W=Xe(e)),U||webSwapEligible()||et(x,t),Le("place",{
-    box:t,fullscreen:R}
-  ),R=!1}
-function ct(){
-  if("presenter"!==u)return;
-  if(X)return void Ke(X);
-  if("file:"===location.protocol&&!A&&D&&(!1!==window.screen.isExtended||"function"==typeof window.getScreenDetails))return void Ke("本地文件未取得屏幕管理权限，无法自动定位副屏。请使用本地启动包中的 HIT-HTML-local.cmd 后重新授权；也可手动将播放窗口拖到副屏。");
-  if(U)return void Ke("播放窗口已进入全屏，主副屏翻页保持同步。");
-  if(!A)return void Ke(!1===window.screen.isExtended?"当前为单屏，可在独立窗口排练；连接副屏后点击「识别屏幕」。":"可将播放窗口拖到副屏，在工作台点击「副屏全屏」或按 F；主副屏翻页会保持同步。");
-  if(A.screens.length<2)return void Ke("检测到一块屏幕，可在独立窗口排练；连接副屏后重新选择播放屏幕。");
-  const e=Ze(Ve()),t=H;
-  Ke((t&&Number.isFinite(t.x)&&Number.isFinite(t.y)&&t.x+t.width/2>=e.left&&t.x+t.width/2<e.left+e.width&&t.y+t.height/2>=e.top&&t.y+t.height/2<e.top+e.height?"已投放到「":"已选择「")+e.label+"」"+(U?" · 正在全屏放映。":"；可在工作台点击「副屏全屏」或按 F。"))}
-async function lt(){
-  await Je(),"presenter"===u&&(W=null,ct(),at())}
-function ut(e){
-  return e&&["left","top","width","height"].every(t=>Number.isFinite(e[t]))&&e.width>0&&e.height>0}
-async function dt(){
-  if(A)return A;
-  if("function"!=typeof window.getScreenDetails)return null;
-  try{
-    if("granted"===(await navigator.permissions.query({
-      name:"window-management"}
-    )).state)return await Je()}
-  catch{
-    }
-  return null}
-async function pt(e,t,n){
-  if("audience"!==u)return;
-  tt();
-  const r=B,i=ut(e)?e:null,s=i&&z&&(i.screenLeft!==z.screenLeft||i.screenTop!==z.screenTop);
-  if(document.fullscreenElement&&(s||!z&&i&&!Qe(i,Ae())))try{
-    await document.exitFullscreen()}
-  catch{
-    }
-  if("audience"!==u||r!==B)return;
-  if(z=i,i&&!document.fullscreenElement&&et(window,i),Oe(),await dt(),"audience"!==u||r!==B)return;
-  const o=e=>{
-    n&&Le("placement-ready",{
-      requestId:n,placed:e,geometry:Ae()}
-    )}
-  ;
-  if(!i)return o(!0),void(t&&ft(!0));
-  const a=e=>{
-    if("audience"===u&&r===B){
-      if(Y=null,Qe(i,Ae()))return Oe(),o(!0),void(t&&!document.fullscreenElement&&ft(!0));
-      document.fullscreenElement||et(window,i),Oe(),e<4?Y=setTimeout(()=>a(e+1),[120,240,480,800][e]):o(Qe(i,Ae()))}
-    }
-  ;
-  Y=setTimeout(()=>a(0),120)}
-async function ft(e=!1){
-  if("audience"!==u)return!1;
-  if(document.fullscreenElement)return!0;
-  let t=null;
-  if(z&&(A||e||await Je(),t=Array.from(A?.screens||[]).find(e=>(e.availLeft??e.left??0)===z.screenLeft&&(e.availTop??e.top??0)===z.screenTop),!t&&!Qe(z,Ae())))return!1;
-  try{
-    if(!document.documentElement.requestFullscreen)throw new Error("Fullscreen unavailable");
-    return await document.documentElement.requestFullscreen(t?{
-      screen:t,navigationUI:"hide"}
-    :{
-      navigationUI:"hide"}
-    ),!0}
-  catch{
-    if(t&&(!z||Qe(z,Ae())))try{
-      return await document.documentElement.requestFullscreen({
-        navigationUI:"hide"}
-      ),!0}
-    catch{
-      }
-    return fe(),Le("fullscreen",{
-      fullscreen:!1}
-    ),!1}
-  }
-function ht(t,n=""){
-  K?.placement?.(!1),K?.timer&&clearTimeout(K.timer),K=null,e("presenter-fullscreen").disabled=!1,t?(U=!0,X="",Te(!0),T&&Ee()):X=n||"浏览器未允许副屏全屏，请检查全屏权限后重试；也可在播放窗点击「全屏」。",ct(),yt()}
-async function mt(){
-  if(K)return;
-  if(!k||!x||x.closed)return void Ke("请先打开播放窗口，再进入副屏全屏。");
-  if(U&&(!Ve()||Qe(_e(Ve()),H)))return void ct();
-  const t=x,n=Me("fullscreen-request");
-  K={
-    id:n.id,timer:null}
-  ;
-  const r=K;
-  yt(),e("presenter-fullscreen").disabled=!0,X="正在请求副屏全屏…",ct();
-  try{
-    if(fileAudienceMarkup){
-      const e=st(t);
-      if(null===e)return void ht(!1,"本地文件互换后刷新了工作台，浏览器限制了跨窗全屏授权。请在观众窗口点击「全屏」；使用 HIT-HTML-local.cmd 可由工作台直接全屏。");
-      if(!e)return void ht(!1,"播放窗口已重新连接，请再点击一次「副屏全屏」或按 F。")}
-    if(await dt(),K!==r||"presenter"!==u)return;
-    if("presenter"!==u||t.closed)throw new Error("播放窗口已关闭");
-    const e=Ve(),i=e?_e(e):null;
-    webSwapEligible()||et(t,i);
-    const s="https:"===location.protocol&&b&&!E&&e?(n.box=i,!0):await new Promise(e=>{
-      r.placement=t=>{
-        clearTimeout(r.timer),r.timer=null,r.placement=null,e(t)}
-      ,r.timer=setTimeout(()=>r.placement?.(!1),2e3),Le("place",{
-        box:i,fullscreen:!1,requestId:n.id}
-      )}
-    );
-    if(K!==r||"presenter"!==u)return;
-    if(!s)return void ht(!1,"播放窗口尚未移到副屏，请允许屏幕管理权限后点击「识别屏幕」重试。");
-    K.timer=setTimeout(()=>ht(!1,"播放窗口未响应全屏请求，请重新打开播放窗后重试。"),4e3);
-    try{
-      t.postMessage(n,{
-        targetOrigin:"file:"===location.protocol?"/":v,delegate:"fullscreen"}
-      )}
-    catch{
-      t.postMessage(n,v)}
-    }
-  catch{
-    ht(!1,"播放窗口未能就绪，请重新打开播放窗后重试。")}
-  }
-async function gt(){
-  if("presenter"!==u)if(document.fullscreenElement)try{
-    await document.exitFullscreen()}
-  catch{
-    }
-  else if("audience"!==u)try{
-    await document.documentElement.requestFullscreen()}
-  catch{
-    fe()}
-  else await ft();
-  else await mt()}
-function wt(e){
-  h();
-  const t=new URL(location.href);
-  t.searchParams.delete("hit-session"),"deck"===e?t.searchParams.delete("role"):t.searchParams.set("role",e);
-  const n=history.state,r=n&&"object"==typeof n&&!Array.isArray(n)?{
-    ...n}
-  :{
-    }
-  ;
-  r[o]={
-    deckKey:s,session:p,role:e,popup:b}
-  ;
-  try{
-    history.replaceState(r,"",t.href)}
-  catch{
-    try{
-      history.replaceState(r,"")}
-    catch{
-      }
-    new URL(location.href).searchParams.has("hit-session")&&location.replace(t.href)}
-  }
-function vt(n){
-  "audience"===u&&"audience"!==n&&tt(),"audience"===u&&"audience"!==n&&document.fullscreenElement&&document.exitFullscreen().catch(()=>{
-    }
-  ),u=n,document.documentElement.dataset.role=n,document.body.dataset.mode=n,wt(n),t.hidden="presenter"!==n,document.querySelector(".deck-viewport").inert="presenter"===n,document.querySelector(".controls").inert="presenter"===n,yt(),"presenter"===n?(Pe(),Ge(),We(),t.focus(),Te(k),dt().then(e=>{
-    e&&"presenter"===u&&at()}
-  )):(ue(),fe(),"deck"===n&&e("presenter-start").focus())}
-function yt(){
-  const t=!k||!!J||!!K||"deck"===u;
-  e("presenter-swap").disabled=t,e("audience-swap").disabled=t}
-function bt(){
-  J?.timer&&clearTimeout(J.timer),J=null,yt()}
-function xt(e,t,n){
-  bt();
-  const r=J={
-    id:e,phase:t,initiator:n}
-  ;
-  return r.timer=setTimeout(()=>{
-    J===r&&(bt(),"commit"===r.phase&&"audience"===u&&x?.closed&&(vt("presenter"),Te(!1)),"presenter"===u&&Ke("对方窗口未响应双屏互换，请检查连接后重试。"))}
-  ,"web"===t?6000:3500),yt(),r}
-function webSwapEligible(){
-  return"https:"===location.protocol&&A&&A.screens.length>1&&("presenter"===u?b&&!E:"audience"===u&&!b)}
-function webScreenBox(geometry){
-  return Array.from(A?.screens||[]).map(_e).find(box=>Qe(box,geometry))||null}
-function webScreenMatches(box,screen){
-  const area=Ze(screen);
-  return!!area&&box.screenLeft===area.left&&box.screenTop===area.top&&box.screenWidth===area.width&&box.screenHeight===area.height}
-async function webPlacement(box,transaction,fullscreen=false,targetWindow=window){
-  let details=A;
-  try{
-    if(targetWindow!==window)details=await targetWindow.getScreenDetails()}
-  catch{
-    return false}
-  const deadline=Date.now()+2500;
-  let stable=0;
-  while(J===transaction&&Date.now()<deadline){
-    let geometry,current;
-    try{
-      geometry=targetWindow===window?Ae():{
-        x:targetWindow.screenX,y:targetWindow.screenY,width:targetWindow.outerWidth,height:targetWindow.outerHeight}
-      ;
-      current=details?.currentScreen}
-    catch{
-      return false}
-    const placed=fullscreen?!!document.fullscreenElement&&webScreenMatches(box,current):Qe(box,geometry)&&(!current||webScreenMatches(box,current));
-    if(placed){
-      if(!stable)stable=Date.now();
-      if(Date.now()-stable>=180)return true}
-    else{
-      stable=0;
-      if(!fullscreen)et(targetWindow,box)}
-    await new Promise(resolve=>setTimeout(resolve,60))}
-  return false}
-function webSwap(){
-  const audience=u==="audience";
-  let viewer=audience?document.fullscreenElement&&A?.currentScreen?_e(A.currentScreen):webScreenBox(Ae()):U&&Ve()?_e(Ve()):webScreenBox(H);
-  let workbench=audience?null:webScreenBox(Ae());
-  if(audience)try{
-    workbench=webScreenBox({
-      x:x.screenX,y:x.screenY,width:x.outerWidth,height:x.outerHeight}
-    )}
-  catch{
-    }
-  if(!ut(viewer)||!ut(workbench)||viewer.screenLeft===workbench.screenLeft&&viewer.screenTop===workbench.screenTop){
-    if(!audience)Ke("请先确认工作台与播放画面位于不同屏幕。");
-    return}
-  const swapId=i(),data={
-    swapId:swapId,box:workbench,workbenchBox:viewer}
-  ;
-  xt(swapId,"web",f);
-  if(audience)return void webSwapAudience(data);
-  try{
-    x.postMessage(Me("web-swap",data),{
-      targetOrigin:v,delegate:"fullscreen"}
-    )}
-  catch{
-    bt();
-    Ke("浏览器未允许换屏全屏授权，请在观众窗口点击「换屏」重试。")}
-  }
-async function webSwapAudience(data){
-  if(u!=="audience"||!ut(data.box)||!ut(data.workbenchBox)||J&&J.id!==data.swapId)return;
-  const transaction=xt(data.swapId,"web",f);
-  tt();
-  Le("web-swap-begin",{
-    swapId:data.swapId}
+  panel.replaceChildren(
+    ...names.map(name => {
+      const item = document.createElement('span');
+      item.textContent = THEMES[name];
+      item.setAttribute('aria-current', String(name === theme));
+      return item;
+    }),
   );
-  let fullscreen=false;
-  try{
-    const screen=Array.from(A?.screens||[]).find(screen=>webScreenMatches(data.box,screen));
-    try{
-      window.focus()}
-    catch{
+  panel.classList.add('visible');
+  clearTimeout(themeTimer);
+  themeTimer = setTimeout(() => panel.classList.remove('visible'), 1600);
+  byId('announcement').textContent = `已切换为${THEMES[theme]}`;
+}
+
+/* ===== 讲稿与计时 ===== */
+function slideTitle(index) {
+  return (
+    slides[index]?.querySelector('h1,h2')?.textContent.trim() ||
+    slides[index]?.getAttribute('aria-label') ||
+    `第 ${index + 1} 页`
+  );
+}
+
+function noteFor(index) {
+  return NOTES[index] || {text: '在此填写本页讲稿。请在 NOTES 中添加对应条目。', source: '', references: []};
+}
+
+// 本页建议秒数，0 为未设置。
+function pageBudget(index) {
+  const seconds = Number(NOTES[index]?.seconds);
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
+}
+
+function totalBudget() {
+  return slides.reduce((sum, slide, index) => sum + pageBudget(index), 0);
+}
+
+function formatMinutes(seconds) {
+  return `${Math.floor(seconds / 60).toString().padStart(2, '0')}:${Math.floor(seconds % 60).toString().padStart(2, '0')}`;
+}
+
+function formatHours(seconds) {
+  return `${Math.floor(seconds / 3600).toString().padStart(2, '0')}:${Math.floor((seconds / 60) % 60).toString().padStart(2, '0')}:${Math.floor(seconds % 60).toString().padStart(2, '0')}`;
+}
+
+// 讲稿用空行分段，段首的【小标题】加粗。
+function renderScript(container, text) {
+  container.replaceChildren();
+  String(text || '本页尚未填写讲稿。')
+    .split(/\n\s*\n/)
+    .forEach(paragraph => {
+      const element = document.createElement('p');
+      const heading = /^【([^】]+)】/.exec(paragraph);
+      if (heading) {
+        const strong = document.createElement('strong');
+        strong.textContent = heading[1];
+        element.append(strong, document.createTextNode(paragraph.slice(heading[0].length)));
+      } else {
+        element.textContent = paragraph;
       }
-    if(screen&&await webPlacement(data.workbenchBox,transaction,false,x)){
-      await(document.fullscreenElement||document.documentElement).requestFullscreen({
-        screen,navigationUI:"hide"}
+      container.append(element);
+    });
+}
+
+function updateClock() {
+  const now = Date.now();
+  const totalSeconds = (elapsedMs + (timerStart === null ? 0 : Math.max(0, now - timerStart))) / 1000;
+  const pageSeconds =
+    (pageElapsedMs + (pageTimerStart === null ? 0 : Math.max(0, now - pageTimerStart))) / 1000;
+  const overBudget = totalBudget() > 0 && totalSeconds > totalBudget();
+  byId('presenter-elapsed').textContent = formatHours(totalSeconds);
+  byId('presenter-elapsed').classList.toggle('over-budget', overBudget);
+  byId('presenter-clock').textContent = new Date().toLocaleTimeString('zh-CN', {hour12: false});
+  byId('presenter-page-time').textContent =
+    `本页已用 ${formatMinutes(pageSeconds)}${pageBudget(currentIndex) ? ' / ' + formatMinutes(pageBudget(currentIndex)) : ''}`;
+  byId('presenter-page-time').classList.toggle(
+    'over-budget',
+    pageBudget(currentIndex) > 0 && pageSeconds > pageBudget(currentIndex),
+  );
+  const toggleLabel = timerStart !== null ? '暂停' : elapsedMs > 0 ? '继续' : '开始计时';
+  byId('presenter-timer-toggle').textContent = toggleLabel;
+}
+
+function startTimer() {
+  if (timerStart === null) {
+    timerStart = Date.now();
+    pageTimerStart = timerStart;
+    autoTimerPending = false;
+    updateClock();
+    sendState();
+    saveState();
+  }
+}
+
+function toggleTimer() {
+  autoTimerPending = false;
+  if (timerStart === null) {
+    startTimer();
+  } else {
+    const now = Date.now();
+    elapsedMs += Math.max(0, now - timerStart);
+    pageElapsedMs += pageTimerStart === null ? 0 : Math.max(0, now - pageTimerStart);
+    timerStart = null;
+    pageTimerStart = null;
+    updateClock();
+    sendState();
+    saveState();
+  }
+}
+
+function resetTimer() {
+  elapsedMs = 0;
+  timerStart = null;
+  pageElapsedMs = 0;
+  pageTimerStart = null;
+  autoTimerPending = false;
+  updateClock();
+  sendState();
+  saveState();
+}
+
+// 页码和计时以工作台为准，随 state 消息发给观众窗口，也存在本机，刷新后恢复。
+function captureState() {
+  return {index: currentIndex, elapsedMs, timerStart, pageElapsedMs, pageTimerStart, autoTimerPending};
+}
+
+// 收到或读出的状态可能不完整，先检查再使用。
+function applyState(state) {
+  if (state && Number.isFinite(state.index)) {
+    for (const key of ['elapsedMs', 'pageElapsedMs']) {
+      if (!Number.isFinite(state[key]) || state[key] < 0) {
+        return;
+      }
+    }
+    for (const key of ['timerStart', 'pageTimerStart']) {
+      if (state[key] !== null && !Number.isFinite(state[key])) {
+        return;
+      }
+    }
+    elapsedMs = state.elapsedMs;
+    timerStart = state.timerStart;
+    pageElapsedMs = state.pageElapsedMs;
+    pageTimerStart = state.pageTimerStart;
+    autoTimerPending = !!state.autoTimerPending;
+    goTo(state.index, true, false, false);
+  }
+}
+
+function saveState() {
+  if (role === 'presenter') {
+    writeStorage(stateKey, captureState());
+  }
+}
+
+/* ===== 两个窗口之间的消息 ===== */
+function createMessage(type, data = {}) {
+  return {
+    namespace: NAMESPACE,
+    deckKey,
+    session,
+    sender: windowId,
+    id: windowId + ':' + ++messageCount,
+    role,
+    type,
+    ...data,
+  };
+}
+
+// 同一条消息走三条通道：BroadcastChannel、postMessage 和 localStorage，有一条可用即可。
+function send(type, data = {}) {
+  if (role === 'deck') {
+    return;
+  }
+  const message = createMessage(type, data);
+  try {
+    channel?.postMessage(message);
+  } catch {}
+  try {
+    if (peerWindow && !peerWindow.closed) {
+      peerWindow.postMessage(message, peerOrigin);
+    }
+  } catch {}
+  try {
+    localStorage.setItem(channelName, JSON.stringify(message));
+  } catch {}
+}
+
+function sendState() {
+  if (role === 'presenter') {
+    send('state', {state: captureState(), theme: document.documentElement.dataset.cover});
+  }
+}
+
+function isFromPeer(message) {
+  return (
+    message &&
+    message.namespace === NAMESPACE &&
+    message.deckKey === deckKey &&
+    message.session === session &&
+    message.sender !== windowId &&
+    typeof message.id === 'string' &&
+    typeof message.type === 'string'
+  );
+}
+
+function setConnected(value) {
+  connected = value;
+  byId('presenter-status').classList.toggle('connected', value);
+  byId('presenter-status').textContent = value
+    ? audienceFullscreen
+      ? '播放窗已连接 · 全屏放映'
+      : '播放窗已连接 · 同步放映'
+    : '播放窗未连接';
+  updateSwapButtons();
+}
+
+// 本窗口在桌面上的位置和大小。
+function windowGeometry() {
+  return {x: window.screenX, y: window.screenY, width: window.outerWidth, height: window.outerHeight};
+}
+
+function reportGeometry() {
+  if (role === 'audience') {
+    send('geometry', {geometry: windowGeometry(), fullscreen: !!document.fullscreenElement});
+  }
+}
+
+// 处理对方窗口的消息；换屏的各个步骤见下方“换屏”一节。
+function receive(message) {
+  if (!isFromPeer(message) || seenMessageIds.has(message.id) || role === 'deck') {
+    return;
+  }
+  if (role === 'presenter' && message.role === 'audience') {
+    if (formerAudienceIds.has(message.sender)) {
+      return;
+    }
+    if (message.type !== 'closing') {
+      audienceId = message.sender;
+    }
+  }
+  seenMessageIds.add(message.id);
+  if (seenMessageIds.size > 240) {
+    seenMessageIds.delete(seenMessageIds.values().next().value);
+  }
+  const wasConnected = connected;
+  lastMessageAt = Date.now();
+  if (role !== message.role) {
+    setConnected(true);
+  }
+  switch (message.type) {
+    case 'ready':
+    case 'heartbeat':
+      if (swap) {
+        break;
+      }
+      if (role === 'presenter' && message.role === 'audience') {
+        audienceFullscreen = !!message.fullscreen;
+        audienceGeometry = message.geometry || audienceGeometry;
+        setConnected(true);
+        if (message.type === 'ready' || !wasConnected) {
+          sendState();
+          if (!placementPaused) {
+            placeAudience();
+          }
+        }
+        if (audienceFullscreen && autoTimerPending) {
+          startTimer();
+        }
+      }
+      break;
+    case 'navigate':
+      if (role === 'presenter' && Number.isFinite(message.index)) {
+        goTo(message.index);
+      }
+      break;
+    case 'state':
+      if (role === 'audience') {
+        setTheme(message.theme);
+        applyState(message.state);
+      }
+      break;
+    case 'theme':
+      if (role === 'presenter') {
+        setTheme(message.theme);
+        sendState();
+      }
+      break;
+    case 'geometry':
+      if (role === 'presenter') {
+        audienceGeometry = message.geometry || null;
+        audienceFullscreen = !!message.fullscreen;
+        setConnected(true);
+        showScreenStatus();
+      }
+      break;
+    case 'fullscreen':
+      if (role === 'presenter') {
+        audienceFullscreen = !!message.fullscreen;
+        if (audienceFullscreen) {
+          finishFullscreenRequest(true);
+        } else {
+          setConnected(true);
+          showScreenStatus();
+        }
+      }
+      break;
+    case 'place':
+      if (role === 'audience' && (!swap || swap.phase === 'commit')) {
+        placeThisWindow(message.box, !!message.fullscreen, message.requestId);
+      }
+      break;
+    case 'placement-ready':
+      if (role === 'presenter' && fullscreenRequest?.id === message.requestId) {
+        audienceGeometry = message.geometry || audienceGeometry;
+        fullscreenRequest.placement?.(!!message.placed);
+      }
+      break;
+    case 'fullscreen-request':
+      if (role === 'audience' && (!swap || swap.phase === 'commit')) {
+        if (isBox(message.box)) {
+          cancelPlacement();
+          audienceBox = message.box;
+        }
+        showControls();
+        enterFullscreen(true).then(fullscreen =>
+          send('fullscreen-result', {requestId: message.id, fullscreen}),
+        );
+      }
+      break;
+    case 'fullscreen-result':
+      if (role === 'presenter' && fullscreenRequest?.id === message.requestId) {
+        finishFullscreenRequest(!!message.fullscreen);
+      }
+      break;
+    case 'web-swap-begin':
+      if (role === 'presenter' && !swap) {
+        beginSwap(message.swapId, 'web', message.sender);
+      }
+      break;
+    case 'web-swap':
+      if (role === 'audience') {
+        webSwapAudience(message);
+      }
+      break;
+    case 'web-swap-result':
+      if (role === 'presenter') {
+        webSwapComplete(message);
+      }
+      break;
+    case 'web-swap-done':
+      if (role === 'audience' && swap?.id === message.swapId) {
+        endSwap();
+        reportGeometry();
+      }
+      break;
+    case 'swap-request':
+      if (role === 'presenter') {
+        prepareSwap(message.swapId, message.sender, !!message.fullscreen);
+      }
+      break;
+    case 'swap-prepare':
+      if (role === 'audience' && message.role === 'presenter') {
+        acceptSwap(message);
+      }
+      break;
+    case 'swap-ready':
+      if (role === 'presenter' && swap?.id === message.swapId && swap.phase === 'prepare') {
+        commitSwap(!!message.fullscreen);
+      }
+      break;
+    case 'swap-commit':
+      if (finishedSwapId === message.swapId) {
+        send('swap-done', {swapId: message.swapId});
+      } else if (role === 'audience' && message.role === 'presenter' && swap?.id === message.swapId) {
+        becomePresenter(message);
+      }
+      break;
+    case 'swap-done':
+      if (role === 'audience' && swap?.id === message.swapId && swap.phase === 'commit') {
+        const finished = swap;
+        endSwap();
+        reportGeometry();
+        if (finished.fullscreen && finished.initiator === windowId) {
+          enterFullscreen().then(fullscreen => send('swap-fullscreen-result', {fullscreen}));
+        }
+      }
+      break;
+    case 'swap-fullscreen-result':
+      if (role === 'presenter' && !message.fullscreen) {
+        showNotice('已换屏；浏览器未允许自动全屏，请点击「副屏全屏」继续。');
+      }
+      break;
+    case 'swap-abort':
+      if (swap?.id === message.swapId) {
+        endSwap();
+        if (role === 'presenter') {
+          showNotice('换屏未完成，请检查播放窗口后重试。');
+        }
+      }
+      break;
+    case 'end':
+      endSwap();
+      setRole('deck');
+      setConnected(false);
+      peerWindow = null;
+      if (isPopup) {
+        try {
+          window.close();
+        } catch {}
+      }
+      break;
+    // 交接途中对方窗口被关闭时，刚交出工作台的窗口恢复为工作台。
+    case 'closing':
+      if (role === 'audience' && swap?.phase === 'commit') {
+        setRole('presenter');
+      }
+      endSwap();
+      setConnected(false);
+      if (role === 'presenter') {
+        showNotice('播放窗口已断开，可点击「打开播放窗」继续。');
+      }
+  }
+}
+
+/* ===== 建立页面 ===== */
+// 恢复上次的讲稿字号和卡片布局。
+if (savedSettings && typeof savedSettings === 'object') {
+  if (Number.isFinite(savedSettings.fontSize)) {
+    noteFontSize = Math.max(14, Math.min(34, savedSettings.fontSize));
+  }
+  if (savedSettings.layout && typeof savedSettings.layout === 'object') {
+    cardLayout = savedSettings.layout;
+  }
+}
+
+// 每页加上页眉、页脚和章节导航。
+slides.forEach((slide, index) => {
+  slide.prepend(byId('brand-header').content.cloneNode(true));
+  slide.append(byId('brand-footer').content.cloneNode(true));
+  slide.querySelector('.page-number').textContent = String(index + 1);
+  const section = Number(slide.dataset.section);
+  CONFIG.sections.forEach((chapter, chapterIndex) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'chapter-link';
+    button.textContent = chapter.title;
+    button.dataset.target = chapter.page - 1;
+    button.setAttribute('aria-current', String(chapterIndex === section));
+    slide.querySelector('.chapter-nav').append(button);
+  });
+});
+
+document.querySelectorAll('[data-chapter-name]').forEach(element => {
+  const chapter = CONFIG.sections[Number(element.dataset.chapterName)];
+  if (chapter) {
+    element.textContent = chapter.title;
+  }
+});
+
+// 目录：字号取决于章节数量和最长的章节名，汉字按 1、其他字符按 0.55 计宽；章节名里的空格优先折行。
+document.querySelectorAll('.contents-list').forEach(list => {
+  const page = list.closest('.slide');
+  const total = CONFIG.sections.length;
+  const longest = Math.max(
+    ...CONFIG.sections.map(chapter =>
+      [...chapter.title].reduce((width, char) => width + (char > '\u2e7f' ? 1 : 0.55), 0),
+    ),
+  );
+  const size = Math.max(total > 5 ? 48 : 56, Math.min(80, Math.floor((1680 / total - 56) / longest)));
+  CONFIG.sections.forEach((chapter, chapterIndex) => {
+    const item = document.createElement('a');
+    const number = document.createElement('span');
+    const name = document.createElement('span');
+    item.className = 'contents-item';
+    item.href = '#/' + (chapter.page - 1);
+    item.dataset.target = chapter.page - 1;
+    item.dataset.sectionIndex = chapterIndex;
+    item.style.fontSize = size + 'px';
+    number.className = 'contents-index';
+    number.textContent = String(chapterIndex + 1).padStart(2, '0');
+    name.className = 'contents-name';
+    chapter.title
+      .trim()
+      .split(/\s+/)
+      .forEach((word, position) => {
+        const part = document.createElement('b');
+        part.textContent = word;
+        name.append(position ? ' ' : '', part);
+      });
+    item.append(number, name);
+    list.append(item);
+  });
+  setContentsCurrent(page, Number(page.dataset.section));
+});
+
+try {
+  // 两个窗口之间的主要通道；浏览器不支持时，靠 postMessage 和 localStorage。
+  channel = new BroadcastChannel(channelName);
+  channel.onmessage = event => receive(event.data);
+} catch {}
+
+/* ===== 演讲者工作台 ===== */
+// 当前页、下一页和总览的缩略图都是页面副本。副本里的 id 要改名，否则渐变等引用会指向原页。
+function renderPreview(container, index, idPrefix) {
+  if (container.dataset.index === String(index)) {
+    return;
+  }
+  container.dataset.index = String(index);
+  const copy = slides[index].cloneNode(true);
+  const newIds = new Map();
+  for (const element of [copy, ...copy.querySelectorAll('[id]')]) {
+    if (element.id) {
+      const oldId = element.id;
+      element.id = idPrefix + '-' + oldId;
+      newIds.set(oldId, element.id);
+    }
+  }
+  for (const element of [copy, ...copy.querySelectorAll('*')]) {
+    for (const attribute of [...element.attributes]) {
+      let value = attribute.value.replace(/url\(#([^)]*)\)/g, (reference, id) =>
+        newIds.has(id) ? 'url(#' + newIds.get(id) + ')' : reference,
       );
-      fullscreen=await webPlacement(data.box,transaction,true)}
+      if (
+        (attribute.name === 'href' || attribute.name === 'xlink:href') &&
+        value.startsWith('#') &&
+        newIds.has(value.slice(1))
+      ) {
+        value = '#' + newIds.get(value.slice(1));
+      }
+      if (attribute.name === 'aria-labelledby' || attribute.name === 'aria-describedby') {
+        value = value
+          .split(' ')
+          .map(id => newIds.get(id) || id)
+          .join(' ');
+      }
+      if (value !== attribute.value) {
+        element.setAttribute(attribute.name, value);
+      }
     }
-  catch{
+  }
+  copy.classList.add('active');
+  copy.inert = true;
+  copy.setAttribute('aria-hidden', 'true');
+  container.replaceChildren(copy);
+}
+
+function fitPreviews() {
+  if (role === 'presenter') {
+    for (const which of ['current', 'next']) {
+      const frame = byId('preview-' + which);
+      const previewStage = byId('preview-' + which + '-stage');
+      const width = frame.clientWidth;
+      const height = frame.clientHeight;
+      const scale = Math.min(width / CONFIG.width, height / CONFIG.height);
+      previewStage.style.transform = `translate(${(width - CONFIG.width * scale) / 2}px,${(height - CONFIG.height * scale) / 2}px) scale(${scale})`;
     }
-  if(J!==transaction||u!=="audience")return;
-  if(fullscreen)z=data.box;
-  const actualBox=A?.currentScreen?_e(A.currentScreen):webScreenBox(Ae());
-  Le("web-swap-result",{
-    swapId:data.swapId,box:data.box,workbenchBox:data.workbenchBox,fullscreen,audienceFullscreen:!!document.fullscreenElement,actualBox,geometry:Ae()}
-  )}
-async function webSwapComplete(data){
-  if(u!=="presenter"||J?.id!==data.swapId||!ut(data.box)||!ut(data.workbenchBox))return;
-  const transaction=J,actual=ut(data.actualBox)?data.actualBox:data.fullscreen?data.box:data.workbenchBox,popupBox=actual.screenLeft===data.workbenchBox.screenLeft&&actual.screenTop===data.workbenchBox.screenTop?data.box:data.workbenchBox;
-  const placed=await webPlacement(popupBox,transaction);
-  if(J!==transaction||u!=="presenter")return;
-  q="auto";
-  const target=Array.from(A?.screens||[]).find(screen=>webScreenMatches(actual,screen));
-  W=target?Xe(target):null;
-  R=false;
-  U=!!data.audienceFullscreen;
-  H=data.geometry||null;
-  Le("web-swap-done",{
-    swapId:data.swapId}
+  }
+}
+
+function renderPresenter() {
+  const note = noteFor(currentIndex);
+  const atEnd = currentIndex === slides.length - 1;
+  renderPreview(byId('preview-current-stage'), currentIndex, 'hit-current');
+  renderPreview(byId('preview-next-stage'), Math.min(currentIndex + 1, slides.length - 1), 'hit-next');
+  byId('presenter-current-label').textContent = `${currentIndex + 1} / ${slides.length}`;
+  byId('presenter-next-label').textContent = atEnd ? '放映结束' : `第 ${currentIndex + 2} 页 · 点击翻页`;
+  byId('presenter-end').hidden = !atEnd;
+  byId('preview-next').disabled = atEnd;
+  byId('presenter-counter').textContent = `${currentIndex + 1} / ${slides.length}`;
+  byId('presenter-prev').disabled = currentIndex === 0;
+  byId('presenter-next').disabled = atEnd;
+  byId('presenter-slide').value = String(currentIndex);
+  byId('presenter-progress').max = slides.length;
+  byId('presenter-progress').value = currentIndex + 1;
+  byId('presenter-total-budget').textContent = totalBudget()
+    ? '总预算 ' + formatMinutes(totalBudget())
+    : '总预算未设置';
+  const script = byId('presenter-script');
+  renderScript(script, note.text);
+  const heading = document.createElement('div');
+  heading.className = 'p-note-title';
+  heading.textContent = `${String(currentIndex + 1).padStart(2, '0')} / ${slideTitle(currentIndex)}`;
+  script.prepend(heading);
+  if (note.source) {
+    const source = document.createElement('p');
+    source.className = 'p-note-source';
+    source.textContent = note.source;
+    script.append(source);
+  }
+  if (Array.isArray(note.references) && note.references.length) {
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = '本页引用文献';
+    details.append(summary);
+    note.references.forEach(reference => {
+      const item = document.createElement('p');
+      item.textContent = reference;
+      details.append(item);
+    });
+    script.append(details);
+  }
+  script.scrollTop = 0;
+  script.style.setProperty('--p-note-size', noteFontSize + 'px');
+  byId('presenter-words').textContent =
+    `讲稿 ${Array.from(String(note.text || '').replace(/\s/g, '')).length} 字`;
+  byId('presenter-page-budget').textContent = pageBudget(currentIndex)
+    ? '本页建议 ' + pageBudget(currentIndex) + ' 秒'
+    : '本页未设时长';
+  fitPreviews();
+}
+
+// 只在第一次进入工作台时建立。
+function buildPresenter() {
+  if (presenterBuilt) {
+    return;
+  }
+  presenterBuilt = true;
+  const logo = slides[0].querySelector('.cover-brand svg')?.cloneNode(true);
+  if (logo) {
+    logo.removeAttribute('id');
+    byId('presenter-brand').append(logo);
+  }
+  slides.forEach((slide, index) => {
+    const option = document.createElement('option');
+    option.value = String(index);
+    option.textContent = `第 ${index + 1} 页 · ${slideTitle(index)}`;
+    byId('presenter-slide').append(option);
+  });
+  enableCardDragging();
+  if ('ResizeObserver' in window) {
+    const observer = new ResizeObserver(() => fitPreviews());
+    observer.observe(byId('preview-current'));
+    observer.observe(byId('preview-next'));
+    new ResizeObserver(() => applyCardLayout()).observe(workspace);
+  }
+}
+
+/* ===== 接收对方窗口的消息 ===== */
+// 只接受同源页面；双击打开的本地文件，来源显示为 null 或 file://。
+window.addEventListener('message', event => {
+  if (
+    event.origin !== location.origin &&
+    (location.protocol !== 'file:' || (event.origin !== 'null' && event.origin !== 'file://'))
+  ) {
+    return;
+  }
+  if (!isFromPeer(event.data)) {
+    return;
+  }
+  if (peerWindow && !peerWindow.closed && event.source !== peerWindow && event.source !== window.opener) {
+    return;
+  }
+  if (event.source) {
+    peerWindow = event.source;
+  }
+  receive(event.data);
+});
+
+window.addEventListener('storage', event => {
+  if (event.key === channelName && event.newValue) {
+    try {
+      receive(JSON.parse(event.newValue));
+    } catch {}
+  }
+});
+
+/* ===== 工作台的卡片布局 ===== */
+// 窗口宽不到 900 或高不到 640 时，使用 deck-presenter.css 里的固定布局，不能拖动。
+function canArrangeCards() {
+  return innerWidth > 900 && innerHeight > 640;
+}
+
+// 各卡片的默认位置和大小，按工作区的比例计算。
+const DEFAULT_LAYOUT = {
+  current: {x: 0, y: 0, w: 0.61, h: 0.64},
+  next: {x: 0.625, y: 0, w: 0.375, h: 0.37},
+  script: {x: 0.625, y: 0.39, w: 0.375, h: 0.61},
+  timer: {x: 0, y: 0.66, w: 0.61, h: 0.34},
+};
+
+const clamp = (value, min, max) => Math.max(min, Math.min(value, max));
+
+function applyCardLayout() {
+  if (role !== 'presenter') {
+    return;
+  }
+  if (!canArrangeCards()) {
+    fitPreviews();
+    return;
+  }
+  const {width, height} = workspace.getBoundingClientRect();
+  cards.forEach(card => {
+    let place = cardLayout?.[card.dataset.card] || DEFAULT_LAYOUT[card.dataset.card];
+    if (!place || !['x', 'y', 'w', 'h'].every(key => Number.isFinite(place[key]))) {
+      place = DEFAULT_LAYOUT[card.dataset.card];
+    }
+    const cardWidth = clamp(place.w * width, Math.min(230, width), width);
+    const cardHeight = clamp(place.h * height, Math.min(150, height), height);
+    Object.assign(card.style, {
+      left: clamp(place.x * width, 0, width - cardWidth) + 'px',
+      top: clamp(place.y * height, 0, height - cardHeight) + 'px',
+      width: cardWidth + 'px',
+      height: cardHeight + 'px',
+    });
+  });
+  fitPreviews();
+}
+
+function saveCardLayout() {
+  const area = workspace.getBoundingClientRect();
+  if (area.width && area.height) {
+    cardLayout = {};
+    cards.forEach(card => {
+      const box = card.getBoundingClientRect();
+      cardLayout[card.dataset.card] = {
+        x: (box.left - area.left) / area.width,
+        y: (box.top - area.top) / area.height,
+        w: box.width / area.width,
+        h: box.height / area.height,
+      };
+    });
+    saveSettings();
+  }
+}
+
+function enableCardDragging() {
+  cards.forEach(card => {
+    for (const [selector, resizing] of [
+      ['.p-card-head', false],
+      ['.p-resize', true],
+    ]) {
+      const handle = card.querySelector(selector);
+      handle.addEventListener('pointerdown', down => {
+        if (!canArrangeCards() || down.button !== 0 || down.target.closest('button,select,a')) {
+          return;
+        }
+        down.preventDefault();
+        handle.setPointerCapture(down.pointerId);
+        const area = workspace.getBoundingClientRect();
+        const box = card.getBoundingClientRect();
+        const left = box.left - area.left;
+        const top = box.top - area.top;
+        const startX = down.clientX;
+        const startY = down.clientY;
+        function move(event) {
+          if (event.pointerId !== down.pointerId) {
+            return;
+          }
+          const dx = event.clientX - startX;
+          const dy = event.clientY - startY;
+          if (resizing) {
+            card.style.width = clamp(box.width + dx, 230, area.width - left) + 'px';
+            card.style.height = clamp(box.height + dy, 150, area.height - top) + 'px';
+          } else {
+            card.style.left = clamp(left + dx, 0, area.width - box.width) + 'px';
+            card.style.top = clamp(top + dy, 0, area.height - box.height) + 'px';
+          }
+          fitPreviews();
+        }
+        function finish(event) {
+          if (event.pointerId === down.pointerId) {
+            card.classList.remove('resizing', 'dragging');
+            handle.removeEventListener('pointermove', move);
+            handle.removeEventListener('pointerup', finish);
+            handle.removeEventListener('pointercancel', finish);
+            saveCardLayout();
+          }
+        }
+        card.classList.add(resizing ? 'resizing' : 'dragging');
+        handle.addEventListener('pointermove', move);
+        handle.addEventListener('pointerup', finish);
+        handle.addEventListener('pointercancel', finish);
+      });
+    }
+  });
+}
+
+/* ===== 识别屏幕 ===== */
+function showNotice(text) {
+  byId('presenter-notice').textContent = text;
+}
+
+// 屏幕没有固定编号，用位置和大小区分。
+function screenKey(screen) {
+  return [
+    screen.availLeft ?? screen.left ?? 0,
+    screen.availTop ?? screen.top ?? 0,
+    screen.availWidth ?? screen.width,
+    screen.availHeight ?? screen.height,
+  ].join(':');
+}
+
+function renderScreenOptions() {
+  const select = byId('presenter-screen');
+  select.replaceChildren(new Option('自动选择副屏', 'auto'));
+  if (screenDetails) {
+    Array.from(screenDetails.screens).forEach((screen, index) => {
+      select.append(
+        new Option(
+          (screen.label || '屏幕 ' + (index + 1)) +
+            (screen === screenDetails.currentScreen ? ' · 当前窗口所在屏' : ''),
+          screenKey(screen),
+        ),
+      );
+    });
+  }
+  if (!Array.from(select.options).some(option => option.value === screenChoice)) {
+    screenChoice = 'auto';
+  }
+  select.value = screenChoice;
+}
+
+// 取得全部屏幕的信息，浏览器会询问“屏幕管理”权限；同一时间只询问一次。
+function requestScreens() {
+  if (screenDetails) {
+    return Promise.resolve(screenDetails);
+  }
+  if (screenRequest) {
+    return screenRequest;
+  }
+  if (typeof window.getScreenDetails === 'function' && window.isSecureContext) {
+    screenRequest = window
+      .getScreenDetails()
+      .then(details => {
+        screenAccessDenied = false;
+        screenDetails = details;
+        renderScreenOptions();
+        details.addEventListener?.('screenschange', () => {
+          renderScreenOptions();
+          if (role === 'presenter') {
+            autoScreenKey = null;
+            placeAudience();
+            showScreenStatus();
+          }
+        });
+        details.addEventListener?.('currentscreenchange', () => renderScreenOptions());
+        return details;
+      })
+      .catch(() => {
+        screenAccessDenied = true;
+        return null;
+      })
+      .finally(() => {
+        screenRequest = null;
+      });
+    return screenRequest;
+  }
+  screenAccessDenied = true;
+  return Promise.resolve(null);
+}
+
+// 观众窗口该用哪块屏幕：工作台里选定的，其次是上次自动选的，再次是工作台以外的任意一块。
+function targetScreen() {
+  if (!screenDetails?.screens?.length) {
+    return null;
+  }
+  const screens = Array.from(screenDetails.screens);
+  if (screenChoice !== 'auto') {
+    const chosen = screens.find(screen => screenKey(screen) === screenChoice);
+    if (chosen) {
+      return chosen;
+    }
+  }
+  if (autoScreenKey) {
+    const previous = screens.find(screen => screenKey(screen) === autoScreenKey);
+    if (previous) {
+      return previous;
+    }
+  }
+  const current = screenDetails.currentScreen;
+  return (
+    screens.find(screen => screenKey(screen) !== screenKey(current || window.screen)) || current || screens[0]
   );
-  bt();
-  je();
-  ct();
-  Ce();
-  if(!data.fullscreen)Ke("换屏全屏未完成，已保留分屏；请点击「副屏全屏」重试。");
-  if(!placed)Ke("工作台尚未移到另一屏幕，请检查屏幕权限后重试。");
-  try{
-    window.focus()}
-  catch{
+}
+
+function screenArea(screen) {
+  return screen
+    ? {
+        left: Number(screen.availLeft ?? screen.left ?? 0),
+        top: Number(screen.availTop ?? screen.top ?? 0),
+        width: Number(screen.availWidth || screen.width || 1280),
+        height: Number(screen.availHeight || screen.height || 800),
+        label: screen.label || '所选屏幕',
+      }
+    : null;
+}
+
+// 在某块屏幕上居中放置窗口的位置，同时记下所在屏幕的范围。
+function windowBoxOn(screen) {
+  const area = screenArea(screen || window.screen);
+  const width = Math.min(area.width, Math.max(400, Math.floor(0.9 * area.width)));
+  const height = Math.min(area.height, Math.max(300, Math.floor(0.88 * area.height)));
+  return {
+    left: Math.round(area.left + (area.width - width) / 2),
+    top: Math.round(area.top + (area.height - height) / 2),
+    width,
+    height,
+    label: area.label,
+    screenLeft: area.left,
+    screenTop: area.top,
+    screenWidth: area.width,
+    screenHeight: area.height,
+  };
+}
+
+// 窗口中心是否落在 box 所在的屏幕内。
+function isInside(box, geometry) {
+  if (
+    !isBox(box) ||
+    !geometry ||
+    ![geometry.x, geometry.y, geometry.width, geometry.height].every(Number.isFinite)
+  ) {
+    return false;
+  }
+  const left = box.screenLeft ?? box.left;
+  const top = box.screenTop ?? box.top;
+  const width = box.screenWidth ?? box.width;
+  const height = box.screenHeight ?? box.height;
+  const centerX = geometry.x + geometry.width / 2;
+  const centerY = geometry.y + geometry.height / 2;
+  return centerX >= left && centerX < left + width && centerY >= top && centerY < top + height;
+}
+
+/* ===== 打开与放置观众窗口 ===== */
+function moveWindow(target, box) {
+  if (target && isBox(box)) {
+    try {
+      target.resizeTo(box.width, box.height);
+    } catch {}
+    try {
+      target.moveTo(box.left, box.top);
+    } catch {}
+  }
+}
+
+function cancelPlacement() {
+  placementRun++;
+  clearTimeout(placementTimer);
+  placementTimer = null;
+}
+
+function roleUrl(targetRole = 'audience') {
+  const url = new URL(location.href);
+  url.searchParams.delete('hit-session');
+  url.searchParams.set('role', targetRole);
+  url.hash = '/' + currentIndex;
+  return url.href;
+}
+
+// 双击打开的本地文件无法在新窗口里再次打开，只能把整页 HTML 写进去。
+function writeAudiencePage(popup) {
+  const page = popup.document;
+  page.open();
+  popup.history.replaceState(null, '', roleUrl());
+  page.write(fileAudienceMarkup);
+  page.close();
+}
+
+function retireAudienceId() {
+  if (audienceId) {
+    formerAudienceIds.add(audienceId);
+    if (formerAudienceIds.size > 64) {
+      formerAudienceIds.delete(formerAudienceIds.values().next().value);
     }
   }
-function Et(){
-  if("deck"===u||J||K||G||!k||!x||x.closed)return;
-  if(webSwapEligible())return void webSwap();
-  const e=i();
-  "presenter"===u?kt(e,f,U):(xt(e,"request",f),Le("swap-request",{
-    swapId:e,fullscreen:!!document.fullscreenElement}
-  ))}
-function kt(t,n,r){
-  K?Le("swap-abort",{
-    swapId:t}
-  ):!J&&"string"==typeof t&&t&&k&&x&&!x.closed&&(xt(t,"prepare",n).fullscreen=r,K?.placement?.(!1),K?.timer&&clearTimeout(K.timer),K=null,X="",e("presenter-fullscreen").disabled=!1,R=!1,At(),Ke("正在互换两个窗口的角色…"),Le("swap-prepare",{
-    swapId:t,initiator:n}
-  ))}
-async function St(e){
-  if("string"!=typeof e.swapId||!e.swapId)return;
-  if(J?.id===e.swapId&&"prepare"===J.phase)return;
-  const t=xt(e.swapId,"prepare",e.initiator),n=!!document.fullscreenElement;
-  tt(),At();
-  try{
-    n&&await document.exitFullscreen(),J===t&&"audience"===u&&Le("swap-ready",{
-      swapId:e.swapId,fullscreen:n}
-    )}
-  catch{
-    bt(),Le("swap-abort",{
-      swapId:e.swapId}
-    )}
+  audienceId = null;
+}
+
+// 本地文件模式：观众窗口刷新后不再受工作台控制，需要重新打开。
+// 返回 true 表示窗口正常，false 表示已重新打开，null 表示工作台无法重新打开它。
+function reopenAudienceIfLost(lost) {
+  try {
+    if (lost.document.getElementById('stage')) {
+      return true;
+    }
+  } catch {}
+  if (isPopup && !openedPeer) {
+    return null;
   }
-function It(e){
-  const t=J,n=Ae(),r=Array.from(A?.screens||[]).find(e=>Qe(_e(e),n))||A?.currentScreen;
-  t.phase="commit",t.fullscreen||=e;
-  const i={
-    swapId:t.id,initiator:t.initiator,fullscreen:t.fullscreen,state:Ie(),settings:{
-      fontSize:ne,layout:te}
-    ,presenterGeometry:n,presenterScreen:r?Ze(r):null}
-  ;
-  Ce(),Le("swap-commit",i),z=r?_e(r):null,vt("audience"),Oe()}
-async function Nt(e){
-  if(!Number.isFinite(e.state?.index))return;
-  if(V=e.swapId,At(),R=!1,P=!0,U=!1,j=null,z=null,q="auto",W=e.presenterScreen?Xe(e.presenterScreen):null,H=e.presenterGeometry||null,X="",Number.isFinite(e.settings?.fontSize)&&(ne=Math.max(14,Math.min(34,e.settings.fontSize))),e.settings&&(te=e.settings.layout||null),ce(),Ne(e.state),vt("presenter"),await dt(),"presenter"!==u||V!==e.swapId)return void(P=!1);
-  const t=Array.from(A?.screens||[]).find(t=>Qe(_e(t),e.presenterGeometry));
-  t&&(W=Xe(t)),je(),P=!1,bt(),Te(!0),at(),$e(),Le("swap-done",{
-    swapId:e.swapId}
-  ),ct(),e.fullscreen&&e.initiator===f&&mt()}
-function Ct(){
-  "audience"!==u&&("presenter"!==u&&(W=null,T=null===L&&0===M,vt("presenter"),Ce()),ot())}
-function Mt(){
-  if("presenter"===u){
-    if(bt(),K?.placement?.(!1),K?.timer&&clearTimeout(K.timer),K=null,X="",e("presenter-fullscreen").disabled=!1,Le("end"),E&&x&&!x.closed)try{
-      x.close()}
-    catch{
+  const geometry = audienceGeometry;
+  const box = targetScreen()
+    ? windowBoxOn(targetScreen())
+    : geometry &&
+        [geometry.x, geometry.y, geometry.width, geometry.height].every(Number.isFinite) &&
+        geometry.width > 0 &&
+        geometry.height > 0
+      ? {left: geometry.x, top: geometry.y, width: geometry.width, height: geometry.height}
+      : windowBoxOn(null);
+  const popup = window.open(
+    'about:blank',
+    '_blank',
+    `popup=yes,left=${box.left},top=${box.top},width=${box.width},height=${box.height}`,
+  );
+  if (!popup) {
+    throw new Error('播放窗口被拦截');
+  }
+  popup.name = 'hit-audience-' + session;
+  retireAudienceId();
+  peerWindow = popup;
+  openedPeer = true;
+  if (isPopup) {
+    isPopup = false;
+    rememberRole(role);
+  }
+  audienceFullscreen = false;
+  setConnected(false);
+  writeAudiencePage(popup);
+  moveWindow(popup, box);
+  try {
+    lost.close();
+  } catch {}
+  try {
+    window.focus();
+  } catch {}
+  return false;
+}
+
+// 在线页面接有副屏时：本窗口直接在副屏全屏，变成观众窗口，再弹出一个窗口作工作台。
+// 这样一次点击就能同时完成全屏和弹窗。返回 true 表示已经处理，不必再走普通流程。
+async function openWebPresenter(screen, box) {
+  if (
+    location.protocol !== 'https:' ||
+    isPopup ||
+    (peerWindow && !peerWindow.closed) ||
+    !screen ||
+    !screenDetails ||
+    screenDetails.screens.length < 2 ||
+    screen === screenDetails.currentScreen ||
+    !document.documentElement.requestFullscreen
+  ) {
+    return false;
+  }
+  if (!navigator.userActivation?.isActive) {
+    fullscreenOnPlace = false;
+    showNotice('屏幕权限已就绪，请点击「打开播放窗」开始双屏全屏放映。');
+    return true;
+  }
+  const home = windowBoxOn(screenDetails.currentScreen);
+  const here = windowGeometry();
+  if (isInside(home, here)) {
+    home.left = here.x;
+    home.top = here.y;
+    home.width = Math.min(here.width, home.screenWidth);
+    home.height = Math.min(here.height, home.screenHeight);
+  }
+  saveState();
+  retireAudienceId();
+  fullscreenOnPlace = false;
+  audienceBox = box;
+  setRole('audience');
+  try {
+    await document.documentElement.requestFullscreen({screen, navigationUI: 'hide'});
+    if (role !== 'audience') {
+      return true;
+    }
+    peerWindow = window.open(
+      roleUrl('presenter'),
+      'hit-presenter-' + session,
+      `popup=yes,left=${home.left},top=${home.top},width=${home.width},height=${home.height}`,
+    );
+    if (!peerWindow) {
+      throw new Error('Popup blocked');
+    }
+    openedPeer = true;
+    audienceFullscreen = false;
+    setConnected(false);
+    try {
+      peerWindow.focus();
+    } catch {}
+    send('ready', {geometry: windowGeometry(), fullscreen: !!document.fullscreenElement});
+    return true;
+  } catch {
+    if (document.fullscreenElement) {
+      try {
+        await document.exitFullscreen();
+      } catch {}
+    }
+    audienceBox = null;
+    setRole('presenter');
+    showNotice('浏览器未完成双屏全屏放映，请允许弹窗后点击「打开播放窗」重试。');
+    return true;
+  }
+}
+
+// 先等屏幕权限的询问结束，再打开观众窗口。
+async function openAudience() {
+  if (role !== 'presenter' || openingAudience) {
+    return;
+  }
+  openingAudience = true;
+  placementPaused = true;
+  fullscreenOnPlace = true;
+  fullscreenRequest?.placement?.(false);
+  if (fullscreenRequest?.timer) {
+    clearTimeout(fullscreenRequest.timer);
+  }
+  fullscreenRequest = null;
+  fullscreenNotice = '';
+  byId('presenter-fullscreen').disabled = false;
+  const button = byId('presenter-open');
+  button.disabled = true;
+  button.textContent = '等待屏幕权限';
+  showNotice('请先处理浏览器的屏幕权限询问，随后打开播放窗口。');
+  try {
+    await requestScreens();
+    if (role !== 'presenter') {
+      return;
+    }
+    const screen = targetScreen();
+    if (!screen) {
+      fullscreenOnPlace = false;
+    }
+    autoScreenKey = screen ? screenKey(screen) : null;
+    const box = windowBoxOn(screen);
+    if (await openWebPresenter(screen, box)) {
+      return;
+    }
+    if (!peerWindow || peerWindow.closed) {
+      retireAudienceId();
+      peerWindow = window.open(
+        fileAudienceMarkup ? 'about:blank' : roleUrl(),
+        'hit-audience-' + session,
+        `popup=yes,left=${box.left},top=${box.top},width=${box.width},height=${box.height}`,
+      );
+      openedPeer = !!peerWindow;
+      if (openedPeer && isPopup) {
+        isPopup = false;
+        rememberRole(role);
       }
-    if(x=null,E=!1,Te(!1),vt("deck"),b)try{
-      window.close()}
-    catch{
+      setConnected(false);
+      if (peerWindow && fileAudienceMarkup) {
+        writeAudiencePage(peerWindow);
+      }
+    }
+    if (!peerWindow) {
+      fullscreenOnPlace = false;
+      showNotice('屏幕权限询问已结束。浏览器拦截了播放窗口，请点击「打开播放窗」继续。');
+      return;
+    }
+    moveWindow(peerWindow, box);
+    try {
+      peerWindow.focus();
+    } catch {}
+    placementPaused = false;
+    showScreenStatus();
+    if (connected) {
+      placeAudience();
+    }
+    try {
+      window.focus();
+    } catch {}
+  } finally {
+    placementPaused = false;
+    openingAudience = false;
+    button.disabled = false;
+    button.textContent = '打开播放窗';
+  }
+}
+
+// 让观众窗口移到选定的屏幕。工作台先移一次，再由观众窗口自己核对。
+function placeAudience() {
+  if (role !== 'presenter' || !connected || placementPaused || swap?.phase === 'web') {
+    return;
+  }
+  const screen = targetScreen();
+  const box = screen ? windowBoxOn(screen) : null;
+  if (screen && screenChoice === 'auto') {
+    autoScreenKey = screenKey(screen);
+  }
+  if (!audienceFullscreen && !webSwapEligible()) {
+    moveWindow(peerWindow, box);
+  }
+  send('place', {box, fullscreen: fullscreenOnPlace});
+  fullscreenOnPlace = false;
+}
+
+function showScreenStatus() {
+  if (role !== 'presenter') {
+    return;
+  }
+  if (fullscreenNotice) {
+    showNotice(fullscreenNotice);
+    return;
+  }
+  if (
+    location.protocol === 'file:' &&
+    !screenDetails &&
+    screenAccessDenied &&
+    (window.screen.isExtended !== false || typeof window.getScreenDetails === 'function')
+  ) {
+    showNotice(
+      '本地文件未取得屏幕管理权限，无法自动定位副屏。请使用本地启动包中的 HIT-HTML-local.cmd 后重新授权；也可手动将播放窗口拖到副屏。',
+    );
+    return;
+  }
+  if (audienceFullscreen) {
+    showNotice('播放窗口已进入全屏，主副屏翻页保持同步。');
+    return;
+  }
+  if (!screenDetails) {
+    showNotice(
+      window.screen.isExtended === false
+        ? '当前为单屏，可在独立窗口排练；连接副屏后点击「识别屏幕」。'
+        : '可将播放窗口拖到副屏，在工作台点击「副屏全屏」或按 F；主副屏翻页会保持同步。',
+    );
+    return;
+  }
+  if (screenDetails.screens.length < 2) {
+    showNotice('检测到一块屏幕，可在独立窗口排练；连接副屏后重新选择播放屏幕。');
+    return;
+  }
+  const area = screenArea(targetScreen());
+  const geometry = audienceGeometry;
+  showNotice(
+    (geometry &&
+    Number.isFinite(geometry.x) &&
+    Number.isFinite(geometry.y) &&
+    geometry.x + geometry.width / 2 >= area.left &&
+    geometry.x + geometry.width / 2 < area.left + area.width &&
+    geometry.y + geometry.height / 2 >= area.top &&
+    geometry.y + geometry.height / 2 < area.top + area.height
+      ? '已投放到「'
+      : '已选择「') +
+      area.label +
+      '」' +
+      (audienceFullscreen ? ' · 正在全屏放映。' : '；可在工作台点击「副屏全屏」或按 F。'),
+  );
+}
+
+async function detectScreens() {
+  await requestScreens();
+  if (role === 'presenter') {
+    autoScreenKey = null;
+    showScreenStatus();
+    placeAudience();
+  }
+}
+
+function isBox(box) {
+  return (
+    box &&
+    ['left', 'top', 'width', 'height'].every(key => Number.isFinite(box[key])) &&
+    box.width > 0 &&
+    box.height > 0
+  );
+}
+
+async function grantedScreens() {
+  if (screenDetails) {
+    return screenDetails;
+  }
+  if (typeof window.getScreenDetails !== 'function') {
+    return null;
+  }
+  try {
+    if ((await navigator.permissions.query({name: 'window-management'})).state === 'granted') {
+      return await requestScreens();
+    }
+  } catch {}
+  return null;
+}
+
+// 观众窗口把自己移到 box。移动不是立即生效的，隔一段时间检查一次，最多重试 4 次。
+async function placeThisWindow(box, fullscreen, requestId) {
+  if (role !== 'audience') {
+    return;
+  }
+  cancelPlacement();
+  const run = placementRun;
+  const target = isBox(box) ? box : null;
+  const changesScreen =
+    target &&
+    audienceBox &&
+    (target.screenLeft !== audienceBox.screenLeft || target.screenTop !== audienceBox.screenTop);
+  if (
+    document.fullscreenElement &&
+    (changesScreen || (!audienceBox && target && !isInside(target, windowGeometry())))
+  ) {
+    try {
+      await document.exitFullscreen();
+    } catch {}
+  }
+  if (role !== 'audience' || run !== placementRun) {
+    return;
+  }
+  audienceBox = target;
+  if (target && !document.fullscreenElement) {
+    moveWindow(window, target);
+  }
+  reportGeometry();
+  await grantedScreens();
+  if (role !== 'audience' || run !== placementRun) {
+    return;
+  }
+  const report = placed => {
+    if (requestId) {
+      send('placement-ready', {requestId, placed, geometry: windowGeometry()});
+    }
+  };
+  if (!target) {
+    report(true);
+    if (fullscreen) {
+      enterFullscreen(true);
+    }
+    return;
+  }
+  const check = attempt => {
+    if (role === 'audience' && run === placementRun) {
+      placementTimer = null;
+      if (isInside(target, windowGeometry())) {
+        reportGeometry();
+        report(true);
+        if (fullscreen && !document.fullscreenElement) {
+          enterFullscreen(true);
+        }
+        return;
+      }
+      if (!document.fullscreenElement) {
+        moveWindow(window, target);
+      }
+      reportGeometry();
+      if (attempt < 4) {
+        placementTimer = setTimeout(() => check(attempt + 1), [120, 240, 480, 800][attempt]);
+      } else {
+        report(isInside(target, windowGeometry()));
+      }
+    }
+  };
+  placementTimer = setTimeout(() => check(0), 120);
+}
+
+/* ===== 全屏 ===== */
+// 观众窗口全屏。skipPermission：由工作台触发时不再询问屏幕权限。
+async function enterFullscreen(skipPermission = false) {
+  if (role !== 'audience') {
+    return false;
+  }
+  if (document.fullscreenElement) {
+    return true;
+  }
+  let screen = null;
+  if (audienceBox) {
+    if (!screenDetails && !skipPermission) {
+      await requestScreens();
+    }
+    screen = Array.from(screenDetails?.screens || []).find(
+      candidate =>
+        (candidate.availLeft ?? candidate.left ?? 0) === audienceBox.screenLeft &&
+        (candidate.availTop ?? candidate.top ?? 0) === audienceBox.screenTop,
+    );
+    if (!screen && !isInside(audienceBox, windowGeometry())) {
+      return false;
+    }
+  }
+  try {
+    if (!document.documentElement.requestFullscreen) {
+      throw new Error('Fullscreen unavailable');
+    }
+    await document.documentElement.requestFullscreen(
+      screen ? {screen, navigationUI: 'hide'} : {navigationUI: 'hide'},
+    );
+    return true;
+  } catch {
+    if (screen && (!audienceBox || isInside(audienceBox, windowGeometry()))) {
+      try {
+        await document.documentElement.requestFullscreen({navigationUI: 'hide'});
+        return true;
+      } catch {}
+    }
+    showControls();
+    send('fullscreen', {fullscreen: false});
+    return false;
+  }
+}
+
+function finishFullscreenRequest(succeeded, reason = '') {
+  fullscreenRequest?.placement?.(false);
+  if (fullscreenRequest?.timer) {
+    clearTimeout(fullscreenRequest.timer);
+  }
+  fullscreenRequest = null;
+  byId('presenter-fullscreen').disabled = false;
+  if (succeeded) {
+    audienceFullscreen = true;
+    fullscreenNotice = '';
+    setConnected(true);
+    if (autoTimerPending) {
+      startTimer();
+    }
+  } else {
+    fullscreenNotice = reason || '浏览器未允许副屏全屏，请检查全屏权限后重试；也可在播放窗点击「全屏」。';
+  }
+  showScreenStatus();
+  updateSwapButtons();
+}
+
+// 工作台让观众窗口全屏。全屏必须由用户操作触发，delegate 把工作台上的这次点击转交给观众窗口。
+async function requestAudienceFullscreen() {
+  if (fullscreenRequest) {
+    return;
+  }
+  if (!connected || !peerWindow || peerWindow.closed) {
+    showNotice('请先打开播放窗口，再进入副屏全屏。');
+    return;
+  }
+  if (audienceFullscreen && (!targetScreen() || isInside(windowBoxOn(targetScreen()), audienceGeometry))) {
+    showScreenStatus();
+    return;
+  }
+  const popup = peerWindow;
+  const message = createMessage('fullscreen-request');
+  fullscreenRequest = {id: message.id, timer: null};
+  const request = fullscreenRequest;
+  updateSwapButtons();
+  byId('presenter-fullscreen').disabled = true;
+  fullscreenNotice = '正在请求副屏全屏…';
+  showScreenStatus();
+  try {
+    if (fileAudienceMarkup) {
+      const ready = reopenAudienceIfLost(popup);
+      if (ready === null) {
+        finishFullscreenRequest(
+          false,
+          '本地文件互换后刷新了工作台，浏览器限制了跨窗全屏授权。请在观众窗口点击「全屏」；使用 HIT-HTML-local.cmd 可由工作台直接全屏。',
+        );
+        return;
+      }
+      if (!ready) {
+        finishFullscreenRequest(false, '播放窗口已重新连接，请再点击一次「副屏全屏」或按 F。');
+        return;
+      }
+    }
+    await grantedScreens();
+    if (fullscreenRequest !== request || role !== 'presenter') {
+      return;
+    }
+    if (role !== 'presenter' || popup.closed) {
+      throw new Error('播放窗口已关闭');
+    }
+    const screen = targetScreen();
+    const box = screen ? windowBoxOn(screen) : null;
+    if (!webSwapEligible()) {
+      moveWindow(popup, box);
+    }
+    const placed =
+      location.protocol === 'https:' && isPopup && !openedPeer && screen
+        ? ((message.box = box), true)
+        : await new Promise(resolve => {
+            request.placement = result => {
+              clearTimeout(request.timer);
+              request.timer = null;
+              request.placement = null;
+              resolve(result);
+            };
+            request.timer = setTimeout(() => request.placement?.(false), 2000);
+            send('place', {box, fullscreen: false, requestId: message.id});
+          });
+    if (fullscreenRequest !== request || role !== 'presenter') {
+      return;
+    }
+    if (!placed) {
+      finishFullscreenRequest(false, '播放窗口尚未移到副屏，请允许屏幕管理权限后点击「识别屏幕」重试。');
+      return;
+    }
+    fullscreenRequest.timer = setTimeout(
+      () => finishFullscreenRequest(false, '播放窗口未响应全屏请求，请重新打开播放窗后重试。'),
+      4000,
+    );
+    try {
+      popup.postMessage(message, {
+        targetOrigin: location.protocol === 'file:' ? '/' : peerOrigin,
+        delegate: 'fullscreen',
+      });
+    } catch {
+      popup.postMessage(message, peerOrigin);
+    }
+  } catch {
+    finishFullscreenRequest(false, '播放窗口未能就绪，请重新打开播放窗后重试。');
+  }
+}
+
+// F 键和“全屏”按钮：工作台控制观众窗口，其他窗口控制自己。
+async function toggleFullscreen() {
+  if (role !== 'presenter') {
+    if (document.fullscreenElement) {
+      try {
+        await document.exitFullscreen();
+      } catch {}
+    } else if (role !== 'audience') {
+      try {
+        await document.documentElement.requestFullscreen();
+      } catch {
+        showControls();
+      }
+    } else {
+      await enterFullscreen();
+    }
+  } else {
+    await requestAudienceFullscreen();
+  }
+}
+
+/* ===== 切换角色 ===== */
+// 把角色和会话写进 history.state，刷新后可以恢复；网址里不留会话编号。
+function rememberRole(newRole) {
+  rememberSession();
+  const url = new URL(location.href);
+  url.searchParams.delete('hit-session');
+  if (newRole === 'deck') {
+    url.searchParams.delete('role');
+  } else {
+    url.searchParams.set('role', newRole);
+  }
+  const previous = history.state;
+  const state = previous && typeof previous === 'object' && !Array.isArray(previous) ? {...previous} : {};
+  state[NAMESPACE] = {deckKey, session, role: newRole, popup: isPopup};
+  try {
+    history.replaceState(state, '', url.href);
+  } catch {
+    try {
+      history.replaceState(state, '');
+    } catch {}
+    if (new URL(location.href).searchParams.has('hit-session')) {
+      location.replace(url.href);
+    }
+  }
+}
+
+function setRole(newRole) {
+  if (role === 'audience' && newRole !== 'audience') {
+    cancelPlacement();
+  }
+  if (role === 'audience' && newRole !== 'audience' && document.fullscreenElement) {
+    document.exitFullscreen().catch(() => {});
+  }
+  role = newRole;
+  document.documentElement.dataset.role = newRole;
+  document.body.dataset.mode = newRole;
+  rememberRole(newRole);
+  presenterConsole.hidden = newRole !== 'presenter';
+  document.querySelector('.deck-viewport').inert = newRole === 'presenter';
+  document.querySelector('.controls').inert = newRole === 'presenter';
+  updateSwapButtons();
+  if (newRole === 'presenter') {
+    buildPresenter();
+    renderPresenter();
+    applyCardLayout();
+    presenterConsole.focus();
+    setConnected(connected);
+    grantedScreens().then(details => {
+      if (details && role === 'presenter') {
+        placeAudience();
+      }
+    });
+  } else {
+    fitStage();
+    showControls();
+    if (newRole === 'deck') {
+      byId('presenter-start').focus();
+    }
+  }
+}
+
+/* ===== 换屏 ===== */
+// 换屏有两种做法：
+//   在线页面多屏（web 开头的函数）：角色不变，观众窗口与工作台互换所在的屏幕。
+//   这时观众窗口是普通标签页，退出全屏会回到原来的位置，不能用下面的做法。
+//   其他情况：窗口不动，互换角色。工作台依次发出 swap-prepare、swap-commit，
+//   观众窗口回复 swap-ready、swap-done。
+// 任何一步超时都会结束换屏，并在工作台提示重试。
+function updateSwapButtons() {
+  const disabled = !connected || !!swap || !!fullscreenRequest || role === 'deck';
+  byId('presenter-swap').disabled = disabled;
+  byId('audience-swap').disabled = disabled;
+}
+
+function endSwap() {
+  if (swap?.timer) {
+    clearTimeout(swap.timer);
+  }
+  swap = null;
+  updateSwapButtons();
+}
+
+function beginSwap(id, phase, initiator) {
+  endSwap();
+  const transaction = (swap = {id, phase, initiator});
+  transaction.timer = setTimeout(
+    () => {
+      if (swap === transaction) {
+        endSwap();
+        if (transaction.phase === 'commit' && role === 'audience' && peerWindow?.closed) {
+          setRole('presenter');
+          setConnected(false);
+        }
+        if (role === 'presenter') {
+          showNotice('对方窗口未响应双屏互换，请检查连接后重试。');
+        }
+      }
+    },
+    phase === 'web' ? 6000 : 3500,
+  );
+  updateSwapButtons();
+  return transaction;
+}
+
+// 能否互换屏幕：在线页面、至少两块屏幕，并且工作台是由观众窗口弹出的。
+function webSwapEligible() {
+  return (
+    location.protocol === 'https:' &&
+    screenDetails &&
+    screenDetails.screens.length > 1 &&
+    (role === 'presenter' ? isPopup && !openedPeer : role === 'audience' && !isPopup)
+  );
+}
+
+function webScreenBox(geometry) {
+  return (
+    Array.from(screenDetails?.screens || [])
+      .map(windowBoxOn)
+      .find(box => isInside(box, geometry)) || null
+  );
+}
+
+function webScreenMatches(box, screen) {
+  const area = screenArea(screen);
+  return (
+    !!area &&
+    box.screenLeft === area.left &&
+    box.screenTop === area.top &&
+    box.screenWidth === area.width &&
+    box.screenHeight === area.height
+  );
+}
+
+// 等窗口在目标屏幕上稳定 180 毫秒，最多等 2.5 秒。
+async function webPlacement(box, transaction, fullscreen = false, targetWindow = window) {
+  let details = screenDetails;
+  try {
+    if (targetWindow !== window) {
+      details = await targetWindow.getScreenDetails();
+    }
+  } catch {
+    return false;
+  }
+  const deadline = Date.now() + 2500;
+  let stable = 0;
+  while (swap === transaction && Date.now() < deadline) {
+    let geometry;
+    let current;
+    try {
+      geometry =
+        targetWindow === window
+          ? windowGeometry()
+          : {
+              x: targetWindow.screenX,
+              y: targetWindow.screenY,
+              width: targetWindow.outerWidth,
+              height: targetWindow.outerHeight,
+            };
+      current = details?.currentScreen;
+    } catch {
+      return false;
+    }
+    const placed = fullscreen
+      ? !!document.fullscreenElement && webScreenMatches(box, current)
+      : isInside(box, geometry) && (!current || webScreenMatches(box, current));
+    if (placed) {
+      if (!stable) {
+        stable = Date.now();
+      }
+      if (Date.now() - stable >= 180) {
+        return true;
+      }
+    } else {
+      stable = 0;
+      if (!fullscreen) {
+        moveWindow(targetWindow, box);
+      }
+    }
+    await new Promise(resolve => setTimeout(resolve, 60));
+  }
+  return false;
+}
+
+function webSwap() {
+  const audience = role === 'audience';
+  let viewer = audience
+    ? document.fullscreenElement && screenDetails?.currentScreen
+      ? windowBoxOn(screenDetails.currentScreen)
+      : webScreenBox(windowGeometry())
+    : audienceFullscreen && targetScreen()
+      ? windowBoxOn(targetScreen())
+      : webScreenBox(audienceGeometry);
+  let workbench = audience ? null : webScreenBox(windowGeometry());
+  if (audience) {
+    try {
+      workbench = webScreenBox({
+        x: peerWindow.screenX,
+        y: peerWindow.screenY,
+        width: peerWindow.outerWidth,
+        height: peerWindow.outerHeight,
+      });
+    } catch {}
+  }
+  if (
+    !isBox(viewer) ||
+    !isBox(workbench) ||
+    (viewer.screenLeft === workbench.screenLeft && viewer.screenTop === workbench.screenTop)
+  ) {
+    if (!audience) {
+      showNotice('请先确认工作台与播放画面位于不同屏幕。');
+    }
+    return;
+  }
+  const swapId = createId();
+  const data = {swapId, box: workbench, workbenchBox: viewer};
+  beginSwap(swapId, 'web', windowId);
+  if (audience) {
+    webSwapAudience(data);
+    return;
+  }
+  try {
+    peerWindow.postMessage(createMessage('web-swap', data), {
+      targetOrigin: peerOrigin,
+      delegate: 'fullscreen',
+    });
+  } catch {
+    endSwap();
+    showNotice('浏览器未允许换屏全屏授权，请在观众窗口点击「换屏」重试。');
+  }
+}
+
+// 先把工作台从目标屏幕移走，再让观众画面在那块屏幕全屏。
+async function webSwapAudience(data) {
+  if (
+    role !== 'audience' ||
+    !isBox(data.box) ||
+    !isBox(data.workbenchBox) ||
+    (swap && swap.id !== data.swapId)
+  ) {
+    return;
+  }
+  const transaction = beginSwap(data.swapId, 'web', windowId);
+  cancelPlacement();
+  send('web-swap-begin', {swapId: data.swapId});
+  let fullscreen = false;
+  try {
+    const screen = Array.from(screenDetails?.screens || []).find(screen =>
+      webScreenMatches(data.box, screen),
+    );
+    try {
+      window.focus();
+    } catch {}
+    if (screen && (await webPlacement(data.workbenchBox, transaction, false, peerWindow))) {
+      await (document.fullscreenElement || document.documentElement).requestFullscreen({
+        screen,
+        navigationUI: 'hide',
+      });
+      fullscreen = await webPlacement(data.box, transaction, true);
+    }
+  } catch {}
+  if (swap !== transaction || role !== 'audience') {
+    return;
+  }
+  if (fullscreen) {
+    audienceBox = data.box;
+  }
+  const actualBox = screenDetails?.currentScreen
+    ? windowBoxOn(screenDetails.currentScreen)
+    : webScreenBox(windowGeometry());
+  send('web-swap-result', {
+    swapId: data.swapId,
+    box: data.box,
+    workbenchBox: data.workbenchBox,
+    fullscreen,
+    audienceFullscreen: !!document.fullscreenElement,
+    actualBox,
+    geometry: windowGeometry(),
+  });
+}
+
+// 观众画面就位后，工作台移到另一块屏幕；全屏没有成功时，也保证两个窗口不在同一块屏幕。
+async function webSwapComplete(data) {
+  if (role !== 'presenter' || swap?.id !== data.swapId || !isBox(data.box) || !isBox(data.workbenchBox)) {
+    return;
+  }
+  const transaction = swap;
+  const actual = isBox(data.actualBox) ? data.actualBox : data.fullscreen ? data.box : data.workbenchBox;
+  const popupBox =
+    actual.screenLeft === data.workbenchBox.screenLeft && actual.screenTop === data.workbenchBox.screenTop
+      ? data.box
+      : data.workbenchBox;
+  const placed = await webPlacement(popupBox, transaction);
+  if (swap !== transaction || role !== 'presenter') {
+    return;
+  }
+  screenChoice = 'auto';
+  const target = Array.from(screenDetails?.screens || []).find(screen => webScreenMatches(actual, screen));
+  autoScreenKey = target ? screenKey(target) : null;
+  fullscreenOnPlace = false;
+  audienceFullscreen = !!data.audienceFullscreen;
+  audienceGeometry = data.geometry || null;
+  send('web-swap-done', {swapId: data.swapId});
+  endSwap();
+  renderScreenOptions();
+  showScreenStatus();
+  saveState();
+  if (!data.fullscreen) {
+    showNotice('换屏全屏未完成，已保留分屏；请点击「副屏全屏」重试。');
+  }
+  if (!placed) {
+    showNotice('工作台尚未移到另一屏幕，请检查屏幕权限后重试。');
+  }
+  try {
+    window.focus();
+  } catch {}
+}
+
+// “换屏”按钮。
+function swapWindows() {
+  if (
+    role === 'deck' ||
+    swap ||
+    fullscreenRequest ||
+    openingAudience ||
+    !connected ||
+    !peerWindow ||
+    peerWindow.closed
+  ) {
+    return;
+  }
+  if (webSwapEligible()) {
+    webSwap();
+    return;
+  }
+  const swapId = createId();
+  if (role === 'presenter') {
+    prepareSwap(swapId, windowId, audienceFullscreen);
+  } else {
+    beginSwap(swapId, 'request', windowId);
+    send('swap-request', {swapId, fullscreen: !!document.fullscreenElement});
+  }
+}
+
+// 工作台：开始互换角色。
+function prepareSwap(swapId, initiator, fullscreen) {
+  if (fullscreenRequest) {
+    send('swap-abort', {swapId});
+  } else if (!swap && typeof swapId === 'string' && swapId && connected && peerWindow && !peerWindow.closed) {
+    beginSwap(swapId, 'prepare', initiator).fullscreen = fullscreen;
+    fullscreenRequest?.placement?.(false);
+    if (fullscreenRequest?.timer) {
+      clearTimeout(fullscreenRequest.timer);
+    }
+    fullscreenRequest = null;
+    fullscreenNotice = '';
+    byId('presenter-fullscreen').disabled = false;
+    fullscreenOnPlace = false;
+    closeOverview();
+    showNotice('正在互换两个窗口的角色…');
+    send('swap-prepare', {swapId, initiator});
+  }
+}
+
+// 观众窗口：退出全屏，回复已就绪。
+async function acceptSwap(message) {
+  if (typeof message.swapId !== 'string' || !message.swapId) {
+    return;
+  }
+  if (swap?.id === message.swapId && swap.phase === 'prepare') {
+    return;
+  }
+  const transaction = beginSwap(message.swapId, 'prepare', message.initiator);
+  const fullscreen = !!document.fullscreenElement;
+  cancelPlacement();
+  closeOverview();
+  try {
+    if (fullscreen) {
+      await document.exitFullscreen();
+    }
+    if (swap === transaction && role === 'audience') {
+      send('swap-ready', {swapId: message.swapId, fullscreen});
+    }
+  } catch {
+    endSwap();
+    send('swap-abort', {swapId: message.swapId});
+  }
+}
+
+// 工作台：交出页码、计时和设置，变成观众窗口。
+function commitSwap(fullscreen) {
+  const transaction = swap;
+  const geometry = windowGeometry();
+  const screen =
+    Array.from(screenDetails?.screens || []).find(candidate => isInside(windowBoxOn(candidate), geometry)) ||
+    screenDetails?.currentScreen;
+  transaction.phase = 'commit';
+  transaction.fullscreen ||= fullscreen;
+  const data = {
+    swapId: transaction.id,
+    initiator: transaction.initiator,
+    fullscreen: transaction.fullscreen,
+    state: captureState(),
+    settings: {fontSize: noteFontSize, layout: cardLayout},
+    presenterGeometry: geometry,
+    presenterScreen: screen ? screenArea(screen) : null,
+  };
+  saveState();
+  send('swap-commit', data);
+  audienceBox = screen ? windowBoxOn(screen) : null;
+  setRole('audience');
+  reportGeometry();
+}
+
+// 观众窗口：接过状态，变成工作台。
+async function becomePresenter(message) {
+  if (!Number.isFinite(message.state?.index)) {
+    return;
+  }
+  finishedSwapId = message.swapId;
+  closeOverview();
+  fullscreenOnPlace = false;
+  placementPaused = true;
+  audienceFullscreen = false;
+  audienceId = null;
+  audienceBox = null;
+  screenChoice = 'auto';
+  autoScreenKey = message.presenterScreen ? screenKey(message.presenterScreen) : null;
+  audienceGeometry = message.presenterGeometry || null;
+  fullscreenNotice = '';
+  if (Number.isFinite(message.settings?.fontSize)) {
+    noteFontSize = Math.max(14, Math.min(34, message.settings.fontSize));
+  }
+  if (message.settings) {
+    cardLayout = message.settings.layout || null;
+  }
+  saveSettings();
+  applyState(message.state);
+  setRole('presenter');
+  await grantedScreens();
+  if (role !== 'presenter' || finishedSwapId !== message.swapId) {
+    placementPaused = false;
+    return;
+  }
+  const screen = Array.from(screenDetails?.screens || []).find(candidate =>
+    isInside(windowBoxOn(candidate), message.presenterGeometry),
+  );
+  if (screen) {
+    autoScreenKey = screenKey(screen);
+  }
+  renderScreenOptions();
+  placementPaused = false;
+  endSwap();
+  setConnected(true);
+  placeAudience();
+  sendState();
+  send('swap-done', {swapId: message.swapId});
+  showScreenStatus();
+  if (message.fullscreen && message.initiator === windowId) {
+    requestAudienceFullscreen();
+  }
+}
+
+/* ===== 开始与结束演讲 ===== */
+function startPresenting() {
+  if (role !== 'audience') {
+    if (role !== 'presenter') {
+      autoScreenKey = null;
+      autoTimerPending = timerStart === null && elapsedMs === 0;
+      setRole('presenter');
+      saveState();
+    }
+    openAudience();
+  }
+}
+
+function endPresenting() {
+  if (role === 'presenter') {
+    endSwap();
+    fullscreenRequest?.placement?.(false);
+    if (fullscreenRequest?.timer) {
+      clearTimeout(fullscreenRequest.timer);
+    }
+    fullscreenRequest = null;
+    fullscreenNotice = '';
+    byId('presenter-fullscreen').disabled = false;
+    send('end');
+    if (openedPeer && peerWindow && !peerWindow.closed) {
+      try {
+        peerWindow.close();
+      } catch {}
+    }
+    peerWindow = null;
+    openedPeer = false;
+    setConnected(false);
+    setRole('deck');
+    if (isPopup) {
+      try {
+        window.close();
+      } catch {}
+    }
+  }
+}
+
+/* ===== 幻灯片总览 ===== */
+let overviewBuilt = false;
+let focusBeforeOverview = null;
+
+function fitOverview() {
+  const modal = byId('overview-modal');
+  if (modal.open) {
+    modal.querySelectorAll('.p-preview').forEach(frame => {
+      const previewStage = frame.querySelector('.p-preview-stage');
+      const width = frame.clientWidth;
+      const height = frame.clientHeight;
+      const scale = Math.min(width / CONFIG.width, height / CONFIG.height);
+      previewStage.style.transform = `translate(${(width - CONFIG.width * scale) / 2}px,${(height - CONFIG.height * scale) / 2}px) scale(${scale})`;
+    });
+  }
+}
+
+function buildOverview() {
+  if (overviewBuilt) {
+    return;
+  }
+  overviewBuilt = true;
+  slides.forEach((slide, index) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'p-overview-item';
+    button.dataset.slideIndex = String(index);
+    button.setAttribute('aria-label', `第 ${index + 1} 页 · ${slideTitle(index)}`);
+    const frame = document.createElement('div');
+    frame.className = 'p-preview';
+    const previewStage = document.createElement('div');
+    previewStage.className = 'p-preview-stage';
+    previewStage.setAttribute('aria-hidden', 'true');
+    renderPreview(previewStage, index, 'hit-overview-' + index);
+    frame.append(previewStage);
+    const caption = document.createElement('div');
+    caption.className = 'p-overview-caption';
+    const number = document.createElement('span');
+    number.textContent = String(index + 1).padStart(2, '0');
+    const title = document.createElement('strong');
+    title.textContent = slideTitle(index);
+    caption.append(number, title);
+    button.append(frame, caption);
+    button.onclick = () => {
+      goTo(index);
+      closeOverview();
+    };
+    byId('overview-grid').append(button);
+  });
+  if ('ResizeObserver' in window) {
+    new ResizeObserver(fitOverview).observe(byId('overview-grid'));
+  }
+}
+
+function closeOverview() {
+  const modal = byId('overview-modal');
+  if (modal.open) {
+    modal.close();
+    if (focusBeforeOverview?.isConnected) {
+      focusBeforeOverview.focus();
+    }
+  }
+}
+
+function toggleOverview() {
+  const modal = byId('overview-modal');
+  if (modal.open) {
+    closeOverview();
+    return;
+  }
+  buildOverview();
+  focusBeforeOverview = document.activeElement;
+  const items = [...byId('overview-grid').children];
+  items.forEach((item, index) => item.setAttribute('aria-current', String(index === currentIndex)));
+  modal.showModal();
+  fitOverview();
+  items[currentIndex]?.focus();
+}
+
+/* ===== 按钮、键盘、滚轮与触屏 ===== */
+byId('overview-toggle').onclick = toggleOverview;
+byId('presenter-overview').onclick = toggleOverview;
+byId('overview-close').onclick = closeOverview;
+
+byId('overview-modal').addEventListener('cancel', event => {
+  event.preventDefault();
+  closeOverview();
+});
+
+// 点击总览以外的空白处关闭。
+byId('overview-modal').addEventListener('click', event => {
+  if (event.target !== byId('overview-modal')) {
+    return;
+  }
+  const area = event.target.getBoundingClientRect();
+  if (
+    event.clientX < area.left ||
+    event.clientX > area.right ||
+    event.clientY < area.top ||
+    event.clientY > area.bottom
+  ) {
+    closeOverview();
+  }
+});
+
+window.addEventListener('resize', fitOverview);
+
+// 目录和章节导航。
+document.addEventListener('click', event => {
+  const link = event.target.closest('[data-target]');
+  if (link && !link.closest('.p-preview-stage')) {
+    event.preventDefault();
+    goTo(Number(link.dataset.target));
+  }
+});
+
+byId('prev').onclick = () => turnPage(-1);
+byId('next').onclick = () => turnPage(1);
+byId('fullscreen').onclick = toggleFullscreen;
+byId('print').onclick = () => window.print();
+byId('presenter-start').onclick = startPresenting;
+byId('presenter-open').onclick = openAudience;
+byId('presenter-exit').onclick = endPresenting;
+byId('presenter-fullscreen').onclick = toggleFullscreen;
+byId('presenter-swap').onclick = swapWindows;
+byId('audience-swap').onclick = swapWindows;
+byId('presenter-prev').onclick = () => turnPage(-1);
+byId('presenter-next').onclick = () => turnPage(1);
+byId('preview-next').onclick = () => turnPage(1);
+byId('presenter-slide').onchange = event => goTo(Number(event.target.value));
+byId('presenter-timer-toggle').onclick = toggleTimer;
+byId('presenter-timer-reset').onclick = resetTimer;
+
+byId('presenter-font-down').onclick = () => {
+  noteFontSize = Math.max(14, noteFontSize - 2);
+  byId('presenter-script').style.setProperty('--p-note-size', noteFontSize + 'px');
+  saveSettings();
+};
+
+byId('presenter-font-up').onclick = () => {
+  noteFontSize = Math.min(34, noteFontSize + 2);
+  byId('presenter-script').style.setProperty('--p-note-size', noteFontSize + 'px');
+  saveSettings();
+};
+
+byId('presenter-layout').onclick = () => {
+  cardLayout = null;
+  saveSettings();
+  applyCardLayout();
+};
+
+byId('presenter-detect').onclick = detectScreens;
+
+byId('presenter-screen').onchange = event => {
+  screenChoice = event.target.value;
+  autoScreenKey = null;
+  fullscreenOnPlace = true;
+  placeAudience();
+  showScreenStatus();
+};
+
+document.querySelector('.deck-viewport').addEventListener('dblclick', () => {
+  if (role === 'audience') {
+    enterFullscreen();
+  }
+});
+
+document.addEventListener('fullscreenchange', () => {
+  byId('fullscreen').textContent = document.fullscreenElement ? '退出全屏' : '全屏';
+  if (role === 'audience') {
+    send('fullscreen', {fullscreen: !!document.fullscreenElement});
+  }
+  fitStage();
+});
+
+document.addEventListener('keydown', event => {
+  if (
+    (event.key === 't' || event.key === 'T') &&
+    !event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.target.closest('input,textarea,select,[contenteditable="true"]')
+  ) {
+    event.preventDefault();
+    if (!event.repeat) {
+      switchTheme();
+    }
+    return;
+  }
+  // 总览打开时，方向键在缩略图之间移动。
+  if (byId('overview-modal').open) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeOverview();
+      return;
+    }
+    const items = [...byId('overview-grid').children];
+    const focused = items.indexOf(document.activeElement);
+    const columns = getComputedStyle(byId('overview-grid')).gridTemplateColumns.split(' ').length;
+    let next = null;
+    switch (event.key) {
+      case 'ArrowRight':
+        next = focused + 1;
+        break;
+      case 'ArrowLeft':
+        next = focused - 1;
+        break;
+      case 'ArrowDown':
+        next = focused + columns;
+        break;
+      case 'ArrowUp':
+        next = focused - columns;
+        break;
+      case 'Home':
+        next = 0;
+        break;
+      case 'End':
+        next = items.length - 1;
+    }
+    if (next !== null) {
+      event.preventDefault();
+      items[clamp(next, 0, items.length - 1)]?.focus();
+    }
+    return;
+  }
+  if (
+    event.target.closest('input,textarea,select,[contenteditable="true"]') ||
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey
+  ) {
+    return;
+  }
+  // 空格和回车留给获得焦点的按钮和链接。
+  if (event.target.closest('button,a,summary') && (event.key === ' ' || event.key === 'Enter')) {
+    return;
+  }
+  let handled = true;
+  switch (event.key) {
+    case 'ArrowRight':
+    case 'ArrowDown':
+    case 'PageDown':
+    case ' ':
+      turnPage(1);
+      break;
+    case 'ArrowLeft':
+    case 'ArrowUp':
+    case 'PageUp':
+      turnPage(-1);
+      break;
+    case 'Home':
+      goTo(0);
+      break;
+    case 'End':
+      goTo(slides.length - 1);
+      break;
+    case 'f':
+    case 'F':
+      toggleFullscreen();
+      break;
+    case 's':
+    case 'S':
+      if (role !== 'audience') {
+        startPresenting();
+      } else {
+        handled = false;
+      }
+      break;
+    case 'o':
+    case 'O':
+      if (role === 'presenter') {
+        openAudience();
+      } else {
+        toggleOverview();
+      }
+      break;
+    case 'g':
+    case 'G':
+      toggleOverview();
+      break;
+    case 'r':
+    case 'R':
+      if (role === 'presenter') {
+        resetTimer();
+      } else {
+        handled = false;
+      }
+      break;
+    case 'Escape':
+      if (role === 'presenter') {
+        endPresenting();
+      } else {
+        handled = false;
+      }
+      break;
+    default:
+      handled = false;
+  }
+  if (handled) {
+    event.preventDefault();
+  }
+});
+
+document.addEventListener(
+  'wheel',
+  event => {
+    if (
+      byId('overview-modal').open ||
+      role === 'presenter' ||
+      event.ctrlKey ||
+      event.target.closest('.controls')
+    ) {
+      return;
+    }
+    const now = Date.now();
+    if (now < nextWheelAt || Math.abs(event.deltaY) < 12) {
+      return;
+    }
+    // 一次滚动只翻一页。
+    nextWheelAt = now + 650;
+    turnPage(event.deltaY > 0 ? 1 : -1);
+  },
+  {passive: true},
+);
+
+document.addEventListener(
+  'touchstart',
+  event => {
+    touchStart =
+      byId('overview-modal').open || role === 'presenter' || event.target.closest('.controls')
+        ? null
+        : event.touches.length === 1
+          ? {x: event.touches[0].clientX, y: event.touches[0].clientY}
+          : null;
+  },
+  {passive: true},
+);
+
+document.addEventListener(
+  'touchend',
+  event => {
+    if (!touchStart) {
+      return;
+    }
+    const dx = event.changedTouches[0].clientX - touchStart.x;
+    const dy = event.changedTouches[0].clientY - touchStart.y;
+    touchStart = null;
+    if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy)) {
+      turnPage(dx < 0 ? 1 : -1);
+    }
+  },
+  {passive: true},
+);
+
+document.addEventListener(
+  'touchcancel',
+  () => {
+    touchStart = null;
+  },
+  {passive: true},
+);
+
+document.addEventListener('pointermove', event => {
+  if (event.clientY > innerHeight - 95) {
+    showControls();
+  }
+});
+
+/* ===== 窗口事件与启动 ===== */
+window.addEventListener('hashchange', () => goTo(pageFromHash(), false));
+
+window.addEventListener('resize', () => {
+  fitStage();
+  if (role === 'presenter') {
+    applyCardLayout();
+  } else if (role === 'audience') {
+    reportGeometry();
+  }
+});
+
+window.addEventListener('afterprint', fitStage);
+window.addEventListener('pagehide', () => send('closing'));
+setInterval(updateClock, 250);
+
+// 每秒向对方窗口报告一次状态；8 秒收不到对方的消息，视为断开。
+setInterval(() => {
+  if (role !== 'deck') {
+    send('heartbeat', {fullscreen: !!document.fullscreenElement, geometry: windowGeometry()});
+    saveState();
+    if (connected && ((peerWindow && peerWindow.closed) || Date.now() - lastMessageAt > 8000)) {
+      setConnected(false);
+      if (role === 'presenter') {
+        showNotice('播放窗口已断开，可点击「打开播放窗」继续。');
       }
     }
   }
-let Lt=!1,$t=null;
-function Ft(){
-  const t=e("overview-modal");
-  t.open&&t.querySelectorAll(".p-preview").forEach(e=>{
-    const t=e.querySelector(".p-preview-stage"),n=e.clientWidth,r=e.clientHeight,i=Math.min(n/CONFIG.width,r/CONFIG.height);
-    t.style.transform=`translate(${(n-CONFIG.width*i)/2}px,${(r-CONFIG.height*i)/2}px) scale(${i})`}
-  )}
-function Tt(){
-  !Lt&&(Lt=!0,slides.forEach((t,n)=>{
-    const r=document.createElement("button");
-    r.type="button",r.className="p-overview-item",r.dataset.slideIndex=String(n),r.setAttribute("aria-label",`第 ${n+1} 页 · ${he(n)}`);
-    const i=document.createElement("div");
-    i.className="p-preview";
-    const s=document.createElement("div");
-    s.className="p-preview-stage",s.setAttribute("aria-hidden","true"),ze(s,n,"hit-overview-"+n),i.append(s);
-    const o=document.createElement("div");
-    o.className="p-overview-caption";
-    const a=document.createElement("span");
-    a.textContent=String(n+1).padStart(2,"0");
-    const c=document.createElement("strong");
-    c.textContent=he(n),o.append(a,c),r.append(i,o),r.onclick=()=>{
-      de(n),At()}
-    ,e("overview-grid").append(r)}
-  ),"ResizeObserver"in window)&&new ResizeObserver(Ft).observe(e("overview-grid"))}
-function At(){
-  const t=e("overview-modal");
-  t.open&&(t.close(),$t?.isConnected&&$t.focus())}
-function Ot(){
-  const t=e("overview-modal");
-  if(t.open)return void At();
-  Tt(),$t=document.activeElement;
-  const n=[...e("overview-grid").children];
-  n.forEach((e,t)=>e.setAttribute("aria-current",String(t===I))),t.showModal(),Ft(),n[I]?.focus()}
-e("overview-toggle").onclick=Ot,e("presenter-overview").onclick=Ot,e("overview-close").onclick=At,e("overview-modal").addEventListener("cancel",e=>{
-  e.preventDefault(),At()}
-),e("overview-modal").addEventListener("click",t=>{
-  if(t.target!==e("overview-modal"))return;
-  const n=t.target.getBoundingClientRect();
-  (t.clientX<n.left||t.clientX>n.right||t.clientY<n.top||t.clientY>n.bottom)&&At()}
-),window.addEventListener("resize",Ft),document.addEventListener("click",e=>{
-  const t=e.target.closest("[data-target]");
-  t&&!t.closest(".p-preview-stage")&&(e.preventDefault(),de(Number(t.dataset.target)))}
-),e("prev").onclick=()=>pe(-1),e("next").onclick=()=>pe(1),e("fullscreen").onclick=gt,e("print").onclick=()=>window.print(),e("presenter-start").onclick=Ct,e("presenter-open").onclick=ot,e("presenter-exit").onclick=Mt,e("presenter-fullscreen").onclick=gt,e("presenter-swap").onclick=Et,e("audience-swap").onclick=Et,e("presenter-prev").onclick=()=>pe(-1),e("presenter-next").onclick=()=>pe(1),e("preview-next").onclick=()=>pe(1),e("presenter-slide").onchange=e=>de(Number(e.target.value)),e("presenter-timer-toggle").onclick=ke,e("presenter-timer-reset").onclick=Se,e("presenter-font-down").onclick=()=>{
-  ne=Math.max(14,ne-2),e("presenter-script").style.setProperty("--p-note-size",ne+"px"),ce()}
-,e("presenter-font-up").onclick=()=>{
-  ne=Math.min(34,ne+2),e("presenter-script").style.setProperty("--p-note-size",ne+"px"),ce()}
-,e("presenter-layout").onclick=()=>{
-  te=null,ce(),We()}
-,e("presenter-detect").onclick=lt,e("presenter-screen").onchange=e=>{
-  q=e.target.value,W=null,R=!0,at(),ct()}
-,document.querySelector(".deck-viewport").addEventListener("dblclick",()=>{
-  "audience"===u&&ft()}
-),document.addEventListener("fullscreenchange",()=>{
-  e("fullscreen").textContent=document.fullscreenElement?"退出全屏":"全屏","audience"===u&&Le("fullscreen",{
-    fullscreen:!!document.fullscreenElement}
-  ),ue()}
-),document.addEventListener("keydown",t=>{
-  if(("t"===t.key||"T"===t.key)&&!t.altKey&&!t.ctrlKey&&!t.metaKey&&!t.target.closest('input,textarea,select,[contenteditable="true"]'))return t.preventDefault(),void(t.repeat||switchTheme());
-  if(e("overview-modal").open){
-    if("Escape"===t.key)return t.preventDefault(),void At();
-    const n=[...e("overview-grid").children],r=n.indexOf(document.activeElement),i=getComputedStyle(e("overview-grid")).gridTemplateColumns.split(" ").length;
-    let s=null;
-    switch(t.key){
-      case"ArrowRight":s=r+1;
-      break;
-      case"ArrowLeft":s=r-1;
-      break;
-      case"ArrowDown":s=r+i;
-      break;
-      case"ArrowUp":s=r-i;
-      break;
-      case"Home":s=0;
-      break;
-      case"End":s=n.length-1}
-    return void(null!==s&&(t.preventDefault(),n[Ue(s,0,n.length-1)]?.focus()))}
-  if(t.target.closest('input,textarea,select,[contenteditable="true"]')||t.altKey||t.ctrlKey||t.metaKey)return;
-  if(t.target.closest("button,a,summary")&&(" "===t.key||"Enter"===t.key))return;
-  let n=!0;
-  switch(t.key){
-    case"ArrowRight":case"ArrowDown":case"PageDown":case" ":pe(1);
-    break;
-    case"ArrowLeft":case"ArrowUp":case"PageUp":pe(-1);
-    break;
-    case"Home":de(0);
-    break;
-    case"End":de(slides.length-1);
-    break;
-    case"f":case"F":gt();
-    break;
-    case"s":case"S":"audience"!==u?Ct():n=!1;
-    break;
-    case"o":case"O":"presenter"===u?ot():Ot();
-    break;
-    case"g":case"G":Ot();
-    break;
-    case"r":case"R":"presenter"===u?Se():n=!1;
-    break;
-    case"Escape":"presenter"===u?Mt():n=!1;
-    break;
-    default:n=!1}
-  n&&t.preventDefault()}
-),document.addEventListener("wheel",t=>{
-  if(e("overview-modal").open||"presenter"===u||t.ctrlKey||t.target.closest(".controls"))return;
-  const n=Date.now();
-  n<N||Math.abs(t.deltaY)<12||(N=n+650,pe(t.deltaY>0?1:-1))}
-,{
-  passive:!0}
-),document.addEventListener("touchstart",t=>{
-  C=e("overview-modal").open||"presenter"===u||t.target.closest(".controls")?null:1===t.touches.length?{
-    x:t.touches[0].clientX,y:t.touches[0].clientY}
-  :null}
-,{
-  passive:!0}
-),document.addEventListener("touchend",e=>{
-  if(!C)return;
-  const t=e.changedTouches[0].clientX-C.x,n=e.changedTouches[0].clientY-C.y;
-  C=null,Math.abs(t)>=40&&Math.abs(t)>Math.abs(n)&&pe(t<0?1:-1)}
-,{
-  passive:!0}
-),document.addEventListener("touchcancel",()=>{
-  C=null}
-,{
-  passive:!0}
-),document.addEventListener("pointermove",e=>{
-  e.clientY>innerHeight-95&&fe()}
-),window.addEventListener("hashchange",()=>de(le(),!1)),window.addEventListener("resize",()=>{
-  ue(),"presenter"===u?We():"audience"===u&&Oe()}
-),window.addEventListener("afterprint",ue),window.addEventListener("pagehide",()=>Le("closing")),setInterval(xe,250),setInterval(()=>{
-  "deck"!==u&&(Le("heartbeat",{
-    fullscreen:!!document.fullscreenElement,geometry:Ae()}
-  ),Ce(),k&&(x&&x.closed||Date.now()-S>8e3)&&(Te(!1),"presenter"===u&&Ke("播放窗口已断开，可点击「打开播放窗」继续。")))}
-,1e3);
-const qt="deck"!==u?se(w):null;
-wt(u),ue(),de(le(),!0,!1,!1),"deck"!==u?(qt&&Ne(qt),vt(u),Le("ready",{
-  geometry:Ae(),fullscreen:!!document.fullscreenElement}
-)):(document.documentElement.dataset.role="deck",fe());
+}, 1000);
+
+// 恢复刷新前的角色、页码和计时。
+const savedState = role !== 'deck' ? readStorage(stateKey) : null;
+rememberRole(role);
+fitStage();
+goTo(pageFromHash(), true, false, false);
+
+if (role !== 'deck') {
+  if (savedState) {
+    applyState(savedState);
+  }
+  setRole(role);
+  send('ready', {geometry: windowGeometry(), fullscreen: !!document.fullscreenElement});
+} else {
+  document.documentElement.dataset.role = 'deck';
+  showControls();
+}
