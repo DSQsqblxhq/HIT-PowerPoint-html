@@ -162,7 +162,11 @@ const until = async (condition, message, timeout = 20000) => {
     assert.equal(await first.page.evaluate(() => document.documentElement.dataset.cover), 'light', 'T must switch the workbench');
     assert.ok(await viewer.evaluate(() => !!document.fullscreenElement), 'Switching the style must keep the audience fullscreen');
     // The choice is written into the CMD, whichever window T was pressed in.
-    const storedStyle = file => /<html lang="zh-CN" data-cover="([a-z]+)">/.exec(fs.readFileSync(file, 'utf8'))[1];
+    // Windows refuses to open the file at the very moment the launcher swaps it: look again then.
+    const storedStyle = file => {
+      try { return /<html lang="zh-CN" data-cover="([a-z]+)">/.exec(fs.readFileSync(file, 'utf8'))[1]; }
+      catch (error) { if (['EBUSY', 'EPERM'].includes(error.code)) return null; throw error; }
+    };
     const toast = page => page.evaluate(() => document.querySelector('#toast.visible')?.textContent);
     await until(async () => await toast(first.page) === '已保存到文件', 'The workbench must confirm that the style was saved');
     assert.equal(storedStyle(single), 'light');
