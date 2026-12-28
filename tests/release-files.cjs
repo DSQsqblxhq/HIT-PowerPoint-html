@@ -27,7 +27,7 @@ const styles = themes[1].split(',').map((entry) => entry.split(':')[0]);
 const own = /<html\b[^>]*\bdata-cover="([a-z-]+)"/.exec(deck);
 assert.ok(own && styles.includes(own[1]), 'HIT-HTML.html must declare one of these styles as <html data-cover="...">');
 // The launcher accepts only such names when it saves a style.
-const accepted = /\^\/theme\/\((.+?)\)\$/.exec(read('tools', 'local', 'Start-Presentation.ps1'));
+const accepted = /\^\/\(theme\|save-as\)\/\((.+?)\)\$/.exec(read('tools', 'local', 'Start-Presentation.ps1'));
 assert.ok(accepted, 'the launcher must check the name of a style before saving it');
 for (const style of styles) assert.match(style, new RegExp(`^${accepted[1]}$`), `the launcher cannot save the style ${style}`);
 

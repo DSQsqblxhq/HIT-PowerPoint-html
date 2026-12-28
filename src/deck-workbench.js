@@ -280,22 +280,48 @@ function showControls() {
 
 /* ===== 切换与保存风格 ===== */
 // 风格只记在文件里，就是第一行 <html> 标签的 data-cover；文件拷到哪台电脑，打开都是保存时的风格。
-//   按 T       用启动器放映时，由启动器写回正在放映的文件；其他情况只切换显示
-//   按 Ctrl+S  另存一份当前风格的 HTML，也可以选原文件覆盖
+//   按 T，或点击提示条里的名称   用启动器放映时，由启动器写回正在放映的文件；其他情况只切换显示
+//   按 Ctrl+S                    按当前风格另存：用启动器放映时存成 CMD，其他情况存成 HTML
 const servedByLauncher =
   location.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(location.hostname);
 const saveShortcut = navigator.platform.startsWith('Mac') ? '⌘S' : 'Ctrl+S';
-let themeTimer = 0;
 // 一次只写一份，后一次等前一次写完，留在文件里的总是最后选的风格。
 let themeSave = Promise.resolve();
+const currentTheme = () => document.documentElement.dataset.cover;
+
+const themeButtons = Object.entries(THEMES).map(([theme, name]) => {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = name;
+  button.dataset.theme = theme;
+  button.onclick = () => switchTheme(theme);
+  return button;
+});
+byId('theme-switch').append(...themeButtons);
+markTheme();
+
+// 提示条和轻提示同在一行，整行居中。
+const notices = byId('notices');
+let toastTimer = 0;
+let barTimer = 0;
+let noticesPinned = false;
+notices.addEventListener('pointermove', hideNoticesLater);
+// 鼠标点过之后不留下焦点，否则接着按空格会再点一次按钮，而不是翻页。
+notices.addEventListener('mousedown', event => event.preventDefault());
+
+function markTheme() {
+  for (const button of themeButtons) {
+    button.setAttribute('aria-pressed', String(button.dataset.theme === currentTheme()));
+  }
+}
 
 // 只改当前窗口的 data-cover 和网址参数。
 function setTheme(theme) {
-  const root = document.documentElement;
-  if (!Object.hasOwn(THEMES, theme) || theme === root.dataset.cover) {
+  if (!Object.hasOwn(THEMES, theme) || theme === currentTheme()) {
     return;
   }
-  root.dataset.cover = theme;
+  document.documentElement.dataset.cover = theme;
+  markTheme();
   const url = new URL(location.href);
   url.searchParams.set('theme', theme);
   try {
@@ -303,38 +329,73 @@ function setTheme(theme) {
   } catch {}
 }
 
-// 屏幕下方的提示：各种风格的名称，以及当前风格是否已存进文件。观众窗口只显示名称。
-function showThemePanel(note = '', keepOpen = false) {
-  const panel = byId('theme-switch');
-  const current = document.documentElement.dataset.cover;
-  const items = Object.entries(THEMES).map(([theme, name]) => {
-    const item = document.createElement('span');
-    item.textContent = name;
-    item.setAttribute('aria-current', String(theme === current));
-    return item;
-  });
-  if (role !== 'audience') {
-    const status = document.createElement('small');
-    status.textContent = note;
-    items.push(status);
-  }
-  panel.replaceChildren(...items);
-  panel.classList.add('visible');
-  clearTimeout(themeTimer);
-  if (!keepOpen) {
-    themeTimer = setTimeout(() => panel.classList.remove('visible'), note ? 3200 : 1600);
-  }
-  byId('announcement').textContent = `当前为${THEMES[current]}${note ? '，' + note : ''}`;
+function hideToast() {
+  byId('toast').classList.remove('visible');
+  byId('toast').style.width = '';
 }
 
-// 按 T：换到下一种风格，并通知对方窗口。
-function switchTheme() {
+// 轻提示先消失，提示条回到正中后再消失。鼠标在上面移动时重新计时；停在上面时两者一起消失，
+// 这样提示条不会在鼠标下移位，免得点错。
+function hideNoticesLater() {
+  clearTimeout(toastTimer);
+  clearTimeout(barTimer);
+  if (!noticesPinned) {
+    toastTimer = setTimeout(() => notices.matches(':hover') || hideToast(), 3400);
+    barTimer = setTimeout(() => {
+      hideToast();
+      byId('theme-switch').classList.remove('visible');
+    }, 4800);
+  }
+}
+
+function showThemePanel(pinned = false) {
+  // 总览会盖住整个页面，打开时要放进总览里，才看得见、点得到。
+  const overview = byId('overview-modal');
+  const host = overview.open ? overview : document.body;
+  if (notices.parentNode !== host) {
+    host.append(notices);
+  }
+  byId('theme-switch').classList.add('visible');
+  noticesPinned = pinned;
+  hideNoticesLater();
+}
+
+// 轻提示：一句话，或一个“另存”按钮，或两者都有。
+function showToast(text, {offerSave = false, keepOpen = false} = {}) {
+  const toast = byId('toast');
+  const content = byId('toast-text');
+  const parts = [];
+  if (text) {
+    const message = document.createElement('span');
+    message.textContent = text;
+    parts.push(message);
+  }
+  if (offerSave) {
+    const button = document.createElement('button');
+    const shortcut = document.createElement('kbd');
+    button.type = 'button';
+    shortcut.textContent = saveShortcut;
+    button.append(`另存为${THEMES[currentTheme()]}`, shortcut);
+    button.onclick = saveDeck;
+    parts.push(button);
+  }
+  content.replaceChildren(...parts);
+  showThemePanel(keepOpen);
+  toast.classList.add('visible');
+  content.style.maxWidth = `${notices.clientWidth - byId('theme-switch').offsetWidth - 12}px`;
+  toast.style.width = `${Math.ceil(content.getBoundingClientRect().width)}px`;
+  byId('announcement').textContent =
+    `当前为${THEMES[currentTheme()]}，` + [text, offerSave && `按 ${saveShortcut} 另存`].filter(Boolean).join('，');
+}
+
+// 按 T 换到下一种风格；点击提示条里的名称，直接换到那一种。
+function switchTheme(theme) {
   const names = Object.keys(THEMES);
-  const theme = names[(names.indexOf(document.documentElement.dataset.cover) + 1) % names.length];
-  setTheme(theme);
+  setTheme(theme ?? names[(names.indexOf(currentTheme()) + 1) % names.length]);
+  byId('announcement').textContent = `当前为${THEMES[currentTheme()]}`;
   showThemePanel();
   if (role === 'audience') {
-    send('theme', {theme});
+    send('theme', {theme: currentTheme()});
   } else {
     sendState();
     keepTheme();
@@ -350,22 +411,66 @@ async function withTheme(file, theme) {
   return new Blob([file.slice(0, start), theme, file.slice(start + match[2].length)], {type: 'text/html'});
 }
 
-// 切换之后：由启动器放映时写回文件，其他情况提示怎样保存。在观众窗口切换时不显示提示。
+// 切换之后：用启动器放映时写回文件，其他情况提示另存。在观众窗口切换时不显示提示。
 function keepTheme(showResult = true) {
+  if (showResult && servedByLauncher) {
+    showToast('正在保存…');
+  }
   themeSave = themeSave.then(async () => {
-    const theme = document.documentElement.dataset.cover;
+    const theme = currentTheme();
     const saved =
       servedByLauncher &&
       (await fetch('/theme/' + theme, {method: 'POST', keepalive: true}).then(
         response => response.ok,
         () => false,
       ));
-    if (!showResult || theme !== document.documentElement.dataset.cover) {
+    if (!showResult || theme !== currentTheme()) {
       return;
     }
-    const failure = servedByLauncher ? '没能写进文件，' : '';
-    showThemePanel(saved ? '已保存到文件' : `${failure}按 ${saveShortcut} 另存`);
+    if (saved) {
+      showToast('已保存到文件');
+    } else {
+      showToast(servedByLauncher ? '没能写进文件' : '', {offerSave: true});
+    }
   });
+}
+
+// 窗口弹出前可能要等一会儿，期间再按 Ctrl+S 不会弹出第二个。
+let savingAs = false;
+
+function saveDeck() {
+  if (savingAs) {
+    return;
+  }
+  savingAs = true;
+  themeSave = themeSave
+    .then(saveDeckAs)
+    .then(showToast, () => showToast('没有保存'))
+    .finally(() => {
+      savingAs = false;
+    });
+}
+
+// 按当前风格另存，返回要显示的结果。
+async function saveDeckAs() {
+  const theme = currentTheme();
+  return (servedByLauncher && (await saveAsLauncher(theme))) || saveAsHtml(theme);
+}
+
+// 用启动器放映时，由启动器弹出系统的“另存为”窗口，存成双击就能放映的 CMD。
+// 旧版启动器没有这个功能，返回空，改为另存 HTML。
+async function saveAsLauncher(theme) {
+  // 第一个是当前风格的名称，用在新文件名里；后面的用来去掉原文件名里已有的风格名称。
+  const names = [THEMES[theme], ...Object.values(THEMES)].join();
+  showToast('请在弹出的窗口里选择保存位置', {keepOpen: true});
+  const response = await fetch(`/save-as/${theme}?${encodeURIComponent(names)}`, {method: 'POST'});
+  if (response.status === 500) {
+    return '没能保存，原因见终端窗口';
+  }
+  if (response.status === 204) {
+    return '没有保存';
+  }
+  return response.ok ? `已另存为 ${await response.text()}` : '';
 }
 
 function downloadPage(page, name) {
@@ -375,9 +480,7 @@ function downloadPage(page, name) {
   link.click();
 }
 
-// 按 Ctrl+S：把当前风格的整份 HTML 另存，返回要显示的结果。
-async function saveDeckAs() {
-  const theme = document.documentElement.dataset.cover;
+async function saveAsHtml(theme) {
   const styleNames = Object.values(THEMES).join('|');
   const deckName = decodeURIComponent(location.pathname.split('/').pop())
     .replace(/\.html?$/i, '')
@@ -403,7 +506,7 @@ async function saveDeckAs() {
     downloadPage(page, suggestedName);
     return `没能写入，已改为下载 ${suggestedName}`;
   }
-  return `已保存为 ${handle.name}`;
+  return `已另存为 ${handle.name}`;
 }
 
 /* ===== 讲稿与计时 ===== */
@@ -2583,7 +2686,7 @@ document.addEventListener('keydown', event => {
   ) {
     event.preventDefault();
     if (!event.repeat) {
-      themeSave = themeSave.then(saveDeckAs).then(showThemePanel, () => showThemePanel('没有保存'));
+      saveDeck();
     }
     return;
   }
@@ -2721,7 +2824,7 @@ document.addEventListener(
       byId('overview-modal').open ||
       role === 'presenter' ||
       event.ctrlKey ||
-      event.target.closest('.controls')
+      event.target.closest('.controls,.notices')
     ) {
       return;
     }
@@ -2740,7 +2843,9 @@ document.addEventListener(
   'touchstart',
   event => {
     touchStart =
-      byId('overview-modal').open || role === 'presenter' || event.target.closest('.controls')
+      byId('overview-modal').open ||
+      role === 'presenter' ||
+      event.target.closest('.controls,.notices')
         ? null
         : event.touches.length === 1
           ? {x: event.touches[0].clientX, y: event.touches[0].clientY}

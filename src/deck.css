@@ -318,54 +318,112 @@ p {
   font-family:Arial,sans-serif;
   font-size:13px
 }
-.theme-switch {
+/* 一行两样东西，整行居中：左边是可以点击的风格提示条（深色，与控制栏一致），右边是轻提示（浅色）。
+   轻提示的宽度由脚本设置，出现和消失时逐渐变化，提示条随之平移。
+   位置固定在控制栏之上，控制栏出现时不会把它顶开，方便鼠标点击 */
+.notices {
   position:fixed;
   z-index:40;
-  bottom:13px;
-  left:50%;
+  right:12px;
+  bottom:74px;
+  left:12px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  pointer-events:none
+}
+:root[data-role=presenter] .notices {
+  bottom:13px
+}
+.theme-switch,.toast {
+  visibility:hidden;
+  opacity:0
+}
+.theme-switch.visible,.toast.visible {
+  visibility:visible;
+  opacity:1;
+  pointer-events:auto
+}
+.theme-switch {
+  flex:none;
   display:flex;
   gap:4px;
-  width:max-content;
-  max-width:calc(100vw - 24px);
   padding:6px;
   border-radius:9px;
   background:#172c44ed;
   color:#fff;
   font-size:16px;
-  opacity:0;
-  transform:translate(-50%);
-  transition:opacity .2s;
-  pointer-events:none;
+  transition:opacity .2s,visibility .2s;
   box-shadow:0 5px 22px #14263b26
 }
-.theme-switch.visible {
-  opacity:1
-}
-.controls:focus-within+.theme-switch,.controls:hover+.theme-switch,body.controls-visible .theme-switch {
-  bottom:74px
-}
-.theme-switch span {
-  padding:6px 14px;
-  border-radius:5px;
-  white-space:nowrap
-}
-.theme-switch [aria-current=true] {
+.toast {
+  flex:none;
+  width:0;
+  overflow:hidden;
+  border-radius:99px;
   background:#fff;
   color:#172c44;
-  font-weight:700
+  font-size:15px;
+  transition:width .25s,margin .25s,opacity .2s,visibility .25s;
+  box-shadow:0 0 0 1px #c9d6e4,0 6px 24px #14263b40
 }
-/* 是否已存进文件；预留宽度，文字出现时提示框不会跳动，文件名太长时末尾省略 */
-.theme-switch small {
-  min-width:166px;
-  padding:6px 10px;
+.toast.visible {
+  margin-left:12px
+}
+#toast-text {
+  display:flex;
+  align-items:center;
+  width:max-content;
+  padding:4px
+}
+/* 放不下的文件名末尾省略；最短 6 个字宽，“正在保存…”变成“已保存到文件”时不会移位 */
+.toast span {
+  min-width:6em;
+  padding:6px 14px;
   overflow:hidden;
-  font-size:inherit;
   text-align:center;
   text-overflow:ellipsis;
   white-space:nowrap
 }
+.theme-switch button,.toast button {
+  flex:none;
+  padding:6px 14px;
+  border:0;
+  border-radius:99px;
+  background:0 0;
+  color:inherit;
+  font:inherit;
+  white-space:nowrap;
+  cursor:pointer
+}
+.theme-switch button {
+  border-radius:5px
+}
+.theme-switch button:hover {
+  background:#ffffff25
+}
+.theme-switch [aria-pressed=true],.theme-switch [aria-pressed=true]:hover {
+  background:#fff;
+  color:#172c44;
+  font-weight:700
+}
+.toast button {
+  color:var(--hit-blue);
+  font-weight:700
+}
+.toast button:hover {
+  background:#172c4412
+}
+.toast kbd {
+  margin-left:10px;
+  padding:1px 6px;
+  border:1px solid #b8c6d6;
+  border-radius:4px;
+  color:#526173;
+  font:13px Arial,sans-serif
+}
 @media print {
-  .theme-switch {
+  .notices {
     display:none!important
   }
 }

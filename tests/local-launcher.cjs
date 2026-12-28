@@ -29,7 +29,8 @@ const get = (url, options = {}) => new Promise((resolve, reject) => {
   const editable = payload.toString('utf8').match(/\r?\n<!-- === HIT HTML START === -->\r?\n([\s\S]*)$/)[1];
   for (const marker of ['const CONFIG=', 'const NOTES=[', '在此填写汇报题目', '【开场】各位老师好']) assert.ok(editable.includes(marker));
   const powershell = process.env.HIT_POWERSHELL_EXECUTABLE || (process.platform === 'win32' ? 'powershell.exe' : 'pwsh');
-  const env = {...process.env, HIT_PRESENTATION_SELF: single, HIT_PRESENTATION_POWERSHELL: powershell, HIT_PRESENTATION_PORT: '0', HIT_PRESENTATION_NO_BROWSER: '1', HIT_PRESENTATION_READY_FILE: ready};
+  const saveFolder = path.join(folder, 'saved');
+  const env = {...process.env, HIT_PRESENTATION_SAVE_FOLDER: saveFolder, HIT_PRESENTATION_SELF: single, HIT_PRESENTATION_POWERSHELL: powershell, HIT_PRESENTATION_PORT: '0', HIT_PRESENTATION_NO_BROWSER: '1', HIT_PRESENTATION_READY_FILE: ready};
   const bootstrap = payload.toString('utf8').split(/\r?\n/).find(line => line.includes(' -Command '));
   const command = bootstrap.match(/ -Command "(.*)"$/)[1];
   // Windows runs the actual CMD entry point; Linux exercises its exact PowerShell command.
@@ -83,6 +84,16 @@ const get = (url, options = {}) => new Promise((resolve, reject) => {
     assert.deepEqual(fs.readFileSync(single), mention(inRed), 'only the data-cover value of the built-in deck may change');
     assert.notDeepEqual(mention(inRed), inRed);
     assert.deepEqual((await get(url)).body, Buffer.from(content.toString('utf8').replace('data-cover="tech"', 'data-cover="red"')));
+    // Saving as copies this CMD in the style on screen and leaves this one alone.
+    fs.writeFileSync(single, payload);
+    const saveAs = () => get(new URL(`/save-as/red?${encodeURIComponent('红色版,科技版,浅色版,红色版')}`, url), {method: 'POST', headers: {Origin: url.origin}});
+    assert.equal((await saveAs()).status, 500, 'a folder that is gone must be reported');
+    fs.mkdirSync(saveFolder);
+    const copied = await saveAs();
+    assert.deepEqual([copied.status, copied.body.toString('utf8')], [200, 'HIT-HTML-local-红色版.cmd'], logs);
+    assert.deepEqual(fs.readFileSync(path.join(saveFolder, 'HIT-HTML-local-红色版.cmd')), inRed);
+    assert.deepEqual(fs.readFileSync(single), payload);
+    fs.rmSync(saveFolder, {recursive: true});
     assert.deepEqual(fs.readdirSync(folder).sort(), ['HIT-HTML-local.cmd', 'server-ready.json']);
     if (process.env.HIT_VERIFY_LAUNCHER_SCREENS === '1') {
       const test = spawn(process.execPath, [path.join(__dirname, 'presenter-multiscreen.cjs')], {stdio: 'inherit', env: {...process.env, HIT_PRESENTATION_URL: info.url}});
@@ -98,7 +109,7 @@ const get = (url, options = {}) => new Promise((resolve, reject) => {
     await assert.rejects(get(url), error => error.code === 'ECONNREFUSED');
     assert.doesNotMatch(logs, /Terminate batch job|终止批处理|\(Y\/N\)/i);
     assert.doesNotMatch(logs, /is not recognized|cannot find|不是内部或外部命令|找不到/i, 'The CMD must finish normally after it was rewritten');
-    console.log('PASS single CMD: exact HTML, edits, style saved into the CMD, restricted routes and Q exits cleanly without confirmation');
+    console.log('PASS single CMD: exact HTML, edits, style saved into the CMD or a copy of it, restricted routes and Q exits cleanly without confirmation');
     if (process.platform === 'win32') {
       for (const key of ['Q', 'CtrlC']) {
         const test = spawn(powershell, ['-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'console-quit.ps1'), '-Launcher', single, '-ReadyFile', path.join(folder, `console-${key}.json`), '-Key', key], {stdio: 'inherit', env});

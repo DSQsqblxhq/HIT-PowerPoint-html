@@ -1,7 +1,9 @@
 // The style chosen with T is kept in the file, so it is still there on another computer. Each case
 // ends by opening the saved file in a fresh browser context: no shared storage.
-//   from the CMD   every switch is posted to the launcher (tests/launcher-*.cjs cover that side)
-//   anywhere       Ctrl+S saves the whole deck in the current style, as a new file or over an old one
+//   from the CMD   every switch is posted to the launcher, and Ctrl+S asks it to save a new CMD
+//                  (tests/launcher-deck.cjs and tests/local-launcher.cjs cover that side)
+//   elsewhere      Ctrl+S, or a click on the message, saves the deck in the current style as HTML,
+//                  as a new file or over an old one
 // Headless browsers have no file dialog, so the picker is replaced here by one that behaves like the
 // real one: it empties an existing file before the page gets to write.
 const assert = require('node:assert/strict');
@@ -17,12 +19,12 @@ const inStyle = (style, source = deck) => {
   return Buffer.concat([source.subarray(0, at), Buffer.from(`data-cover="${style}"`), source.subarray(at + from.length)]);
 };
 const theme = page => page.evaluate(() => document.documentElement.dataset.cover);
-const note = page => page.locator('#theme-switch').evaluate(panel => panel.classList.contains('visible') ? panel.querySelector('small')?.textContent : null);
+const note = page => page.locator('#toast').evaluate(toast => toast.classList.contains('visible') ? toast.textContent : null);
 const says = async (page, text) => {
-  await page.waitForFunction(expected => document.querySelector('#theme-switch.visible small')?.textContent === expected, text, {timeout: 5000})
+  await page.waitForFunction(expected => document.querySelector('#toast.visible')?.textContent === expected, text, {timeout: 5000})
     .catch(async () => assert.equal(await note(page), text));
-  assert.ok((await page.locator('#announcement').textContent()).endsWith(`，${text}`), 'screen readers must hear the same');
 };
+const speaks = async (page, text) => assert.equal(await page.locator('#announcement').textContent(), text, 'screen readers must hear the same');
 
 (async () => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'HIT save '));
@@ -82,7 +84,8 @@ const says = async (page, text) => {
       });
       const page = await load(context, `${pathToFileURL(file).href}#/2`);
       await page.keyboard.press('t');
-      await says(page, '按 Ctrl+S 另存');
+      await says(page, '另存为浅色版Ctrl+S');
+      await speaks(page, '当前为浅色版，按 Ctrl+S 另存');
       assert.equal(target.suggested, '', 'T alone must never open a dialog');
 
       await page.keyboard.press('Control+s');
@@ -94,7 +97,8 @@ const says = async (page, text) => {
       const copy = path.join(folder, '毕业 答辩 100%-浅色版.html');
       target.file = copy;
       await page.keyboard.press('Control+s');
-      await says(page, `已保存为 ${path.basename(copy)}`);
+      await says(page, `已另存为 ${path.basename(copy)}`);
+      await speaks(page, `当前为浅色版，已另存为 ${path.basename(copy)}`);
       assert.deepEqual(fs.readFileSync(file), source, 'the original must stay as it was');
       assert.equal(await page.evaluate(() => location.hash), '#/2', 'saving must not turn the page');
       assert.equal(await page.evaluate(() => document.documentElement.dataset.role), 'deck', 'Ctrl+S must not start the presentation');
@@ -116,8 +120,8 @@ const says = async (page, text) => {
       // --- over the original, which the dialog empties first ---
       target.file = file;
       await page.keyboard.press('t');
-      await page.keyboard.press('Control+s');
-      await says(page, `已保存为 ${path.basename(file)}`);
+      await page.locator('#toast button').click();
+      await says(page, `已另存为 ${path.basename(file)}`);
       assert.equal(fs.readFileSync(file, 'utf8'), saved.replace('data-cover="light"', 'data-cover="red"'));
 
       // --- the drive refuses: the emptied file is not the last copy ---
@@ -136,7 +140,7 @@ const says = async (page, text) => {
       target.file = path.join(folder, 'third.html');
       await again.keyboard.press('t');
       await again.keyboard.press('Control+s');
-      await says(again, '已保存为 third.html');
+      await says(again, '已另存为 third.html');
       assert.equal(target.suggested, '毕业 答辩 100%-红色版.html', 'the old style must not stay in the name');
       assert.equal(fs.readFileSync(target.file, 'utf8'), saved.replace('data-cover="light"', 'data-cover="red"'));
       await context.close();
@@ -156,7 +160,7 @@ const says = async (page, text) => {
       await page.keyboard.press('Control+s');
       assert.match(fs.readFileSync(await (await download).path(), 'utf8'), /^<!doctype html><html lang="zh-CN" data-cover="tech"><head>/);
       await says(page, `已下载 ${path.basename(file, '.html')}-科技版.html`);
-      const box = await page.locator('#theme-switch').boundingBox();
+      const box = await page.locator('#toast').boundingBox();
       assert.ok(box.x >= 0 && box.x + box.width <= 760, `the hint must stay on screen, not ${JSON.stringify(box)}`);
       await context.close();
     }
@@ -166,14 +170,20 @@ const says = async (page, text) => {
       const context = await newContext();
       await context.addInitScript(() => {window.showSaveFilePicker = undefined;});
       const posts = [], slow = [];
-      let stored = 'tech', works = true;
+      let stored = 'tech', works = true, asked = null, answer = null;
       await context.route('http://127.0.0.1:8765/**', async route => {
-        const request = route.request(), target = new URL(request.url()).pathname;
+        const request = route.request(), {pathname: target, search} = new URL(request.url());
         if (request.method() !== 'POST') {
           await route.fulfill({contentType: 'text/html; charset=utf-8', body: inStyle(stored)});
           return;
         }
         posts.push(target);
+        if (target.startsWith('/save-as/')) {
+          asked = [target, decodeURIComponent(search)];
+          await new Promise(resolve => setTimeout(resolve, 500));
+          await route.fulfill(answer);
+          return;
+        }
         await new Promise(resolve => setTimeout(resolve, slow.shift() ?? 50));
         if (works) stored = target.replace('/theme/', '');
         await route.fulfill({status: works ? 204 : 500});
@@ -213,11 +223,32 @@ const says = async (page, text) => {
       // The file cannot be written: the talk goes on, and a copy is one key away.
       works = false;
       await reopened.keyboard.press('t');
-      await says(reopened, '没能写进文件，按 Ctrl+S 另存');
+      await says(reopened, '没能写进文件另存为浅色版Ctrl+S');
+      await speaks(reopened, '当前为浅色版，没能写进文件，按 Ctrl+S 另存');
       assert.equal(await theme(reopened), 'light');
+
+      // Saving as is up to the launcher, which knows the real file and writes a CMD.
+      answer = {status: 200, contentType: 'text/html; charset=utf-8', body: '毕业答辩-浅色版.cmd'};
+      posts.length = 0;
+      await reopened.keyboard.press('Control+s');
+      await reopened.keyboard.press('Control+s');
+      await says(reopened, '请在弹出的窗口里选择保存位置');
+      await says(reopened, '已另存为 毕业答辩-浅色版.cmd');
+      await reopened.waitForTimeout(700);
+      assert.deepEqual(posts, ['/save-as/light'], 'pressing again while the window opens must not open a second one');
+      assert.deepEqual(asked, ['/save-as/light', '?浅色版,科技版,浅色版,红色版'], 'the launcher needs the names of the styles for the file name');
+      answer = {status: 204};
+      await reopened.keyboard.press('Control+s');
+      await says(reopened, '没有保存');
+      answer = {status: 500};
+      await reopened.keyboard.press('Control+s');
+      await says(reopened, '没能保存，原因见终端窗口');
+      // A launcher from before v1.4.3 refuses the request: the browser saves the HTML instead.
+      answer = {status: 405};
       const download = reopened.waitForEvent('download');
       await reopened.keyboard.press('Control+s');
       assert.deepEqual(fs.readFileSync(await (await download).path()), inStyle('light'));
+      await says(reopened, '已下载 HIT-HTML-浅色版.html');
       await context.close();
     }
 
@@ -240,7 +271,7 @@ const says = async (page, text) => {
       await says(page, '已下载 HIT-HTML-红色版.html');
       assert.equal(await elsewhere(bytes), 'red');
       await page.keyboard.press('t');
-      await says(page, '按 Ctrl+S 另存');
+      await says(page, '另存为科技版Ctrl+S');
       assert.deepEqual([...methods], ['GET'], 'the online preview must not be asked to store anything');
       await context.close();
     }

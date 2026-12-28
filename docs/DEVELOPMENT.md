@@ -59,15 +59,18 @@ npm run screenshots             # 更新 README 预览图
 
 | 操作 | 由谁写入 |
 | --- | --- |
-| 用 Windows 启动器放映时按 `T` | 页面向 `/theme/<取值>` 发送 POST，由 `tools/local/Start-Presentation.ps1` 的 `Save-PresentationStyle` 改写文件，其他字节原样写回。只接受来源为本机放映地址的请求 |
-| 按 `Ctrl+S` | 页面用另存为对话框（`showSaveFilePicker`）写入整份 HTML；浏览器不支持时改为下载 |
+| 用启动器放映时切换 | 页面向 `/theme/<取值>` 发送 POST，由 `tools/local/Start-Presentation.ps1` 的 `Save-PresentationStyle` 改写正在放映的文件，其他字节原样写回 |
+| 用启动器放映时另存 | 页面向 `/save-as/<取值>` 发送 POST，由 `Save-PresentationAs` 弹出系统的“另存为”窗口，写出新的 CMD：前面是原样的启动器，后面是正在放映的汇报 |
+| 其他情况另存 | 页面用浏览器的另存为对话框（`showSaveFilePicker`）写入整份 HTML；浏览器不支持时改为下载 |
 
-按 `Ctrl+S` 时要注意两点：
+启动器只接受来源为本机放映地址的请求。双屏放映时只由工作台写入。
+
+由浏览器另存时要注意两点：
 
 - 用户确认替换后，浏览器会立刻清空原文件，所以全部内容必须在打开对话框之前备好，写入失败时改为下载。
 - 直接打开的 HTML 读不到自己的源文件，内容来自 `HIT-HTML.html` 最后一段脚本开头的 `pageMarkup`。在它之前运行的脚本不能修改页面，否则改动会写进新文件。
 
-双屏放映时只由工作台写入。测试见 `tests/save-style.cjs`（页面）和 `tests/launcher-deck.cjs`、`tests/local-launcher.cjs`（启动器）。浏览器的文件对话框无法自动测试，页面测试里用替身代替；改动这一部分后，在 Windows 的 Chrome 和 Edge 里各手动另存、覆盖一次。
+测试见 `tests/theme-switch.cjs`、`tests/save-style.cjs`（页面）和 `tests/launcher-deck.cjs`、`tests/local-launcher.cjs`（启动器）。保存窗口无法自动测试：页面测试用替身代替，启动器测试用环境变量 `HIT_PRESENTATION_SAVE_FOLDER` 指定保存的文件夹。改动这一部分后，在 Windows 上用 Chrome 或 Edge 手动另存、覆盖各一次。
 
 ## 发布版本
 

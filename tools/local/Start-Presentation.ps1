@@ -66,9 +66,13 @@ public static class HitLaunchWindow {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowLong(IntPtr window, int index);
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, uint message, IntPtr key, IntPtr data);
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] static extern bool AttachThreadInput(uint from, uint to, bool attach);
+    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
     public static long SourceWindow;
-    static IntPtr EnterDpi() { try { return SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { return IntPtr.Zero; } }
-    static void LeaveDpi(IntPtr old) { if (old != IntPtr.Zero) SetThreadDpiAwarenessContext(old); }
+    public static IntPtr EnterDpi() { try { return SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { return IntPtr.Zero; } }
+    public static void LeaveDpi(IntPtr old) { if (old != IntPtr.Zero) SetThreadDpiAwarenessContext(old); }
     public static int[] Capture(long[] candidates) {
         IntPtr old = EnterDpi();
         try {
@@ -136,6 +140,17 @@ public static class HitLaunchWindow {
             return new[] { r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top };
         } finally { LeaveDpi(old); }
     }
+    // Put one of our windows over the one in front and give it the keyboard. Windows allows that
+    // only while both share their input.
+    public static void BringOver(long handle) {
+        IntPtr window = new IntPtr(handle), front = GetForegroundWindow();
+        uint process, own = GetCurrentThreadId(), other = GetWindowThreadProcessId(front, out process);
+        Rect r;
+        if (GetWindowRect(front, out r)) SetWindowPos(window, IntPtr.Zero, r.Left + (r.Right - r.Left) / 4, r.Top + (r.Bottom - r.Top) / 6, 0, 0, 0x15);
+        bool shared = other != 0 && other != own && AttachThreadInput(own, other, true);
+        SetForegroundWindow(window);
+        if (shared) AttachThreadInput(own, other, false);
+    }
     public static bool RestoreWindowed(long handle, uint owner) {
         IntPtr window = new IntPtr(handle);
         uint actualOwner;
@@ -178,33 +193,104 @@ function Read-Presentation {
     }
     return ,([System.Text.Encoding]::UTF8.GetBytes($html))
 }
-function Save-PresentationStyle([string]$Style) {
-    # The style chosen with T lives in the deck itself, so it follows the file to any computer.
-    $path = if ($DeckPath) { $DeckPath } else { $SelfPath }
-    # Latin-1 maps every byte to one character: all other bytes are written back unchanged.
-    $latin1 = [System.Text.Encoding]::GetEncoding(28591)
-    $text = $latin1.GetString([System.IO.File]::ReadAllBytes($path))
-    $start = if ($DeckPath) { 0 } else { $text.IndexOf("`n<!-- === HIT HTML START === -->", [StringComparison]::Ordinal) }
-    $match = if ($start -ge 0) { [regex]::new('(?i)<html\b[^>]*?\bdata-cover=["'']?([\w-]+)').Match($text, $start) }
-    if (-not $match -or -not $match.Success) { throw '文件开头的 <html> 标签里没有 data-cover。' }
+# Latin-1 maps every byte to one character: files can be edited as text while all other bytes are
+# written back unchanged.
+$latin1 = [System.Text.Encoding]::GetEncoding(28591)
+function Split-Launcher {
+    # This CMD in two parts: the launcher itself, and the deck built into it.
+    $text = $latin1.GetString([System.IO.File]::ReadAllBytes($SelfPath))
+    $marker = [regex]::Match($text, '\r?\n<!-- === HIT HTML START === -->\r?\n')
+    if (-not $marker.Success) { throw '未找到内嵌 HTML，请重新下载完整的 HIT-HTML-local.cmd。' }
+    $end = $marker.Index + $marker.Length
+    return $text.Substring(0, $end), $text.Substring($end)
+}
+function Set-DeckStyle([string]$Deck, [string]$Style) {
+    $match = [regex]::Match($Deck, '(?i)<html\b[^>]*?\bdata-cover=["'']?([\w-]+)')
+    if (-not $match.Success) { throw '文件开头的 <html> 标签里没有 data-cover。' }
     $value = $match.Groups[1]
-    if ($value.Value -ceq $Style) { return }
-    $bytes = $latin1.GetBytes($text.Substring(0, $value.Index) + $Style + $text.Substring($value.Index + $value.Length))
+    return $Deck.Substring(0, $value.Index) + $Style + $Deck.Substring($value.Index + $value.Length)
+}
+function Write-DeckFile([string]$Path, [string]$Text) {
+    $bytes = $latin1.GetBytes($Text)
     # Write a complete copy first and swap it in, so a failure never leaves half a deck.
-    $copy = $path + '.hit.tmp'
+    $copy = $Path + '.hit.tmp'
     try {
         [System.IO.File]::WriteAllBytes($copy, $bytes)
-        try { [System.IO.File]::Replace($copy, $path, [NullString]::Value, $true) }
+        if (-not [System.IO.File]::Exists($Path)) { [System.IO.File]::Move($copy, $Path); return }
+        try { [System.IO.File]::Replace($copy, $Path, [NullString]::Value, $true) }
         catch {
             # Another program has the file open, or the drive cannot swap files: overwrite it in
             # place, without emptying it first.
-            $target = [System.IO.File]::Open($path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Write, [System.IO.FileShare]::ReadWrite)
+            $target = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Write, [System.IO.FileShare]::ReadWrite)
             try {
                 $target.Write($bytes, 0, $bytes.Length)
                 $target.SetLength($bytes.Length)
             } finally { $target.Dispose() }
         }
     } finally { [System.IO.File]::Delete($copy) }
+}
+function Save-PresentationStyle([string]$Style) {
+    # The style chosen with T lives in the deck itself, so it follows the file to any computer.
+    if ($DeckPath) {
+        $launcher = ''
+        $deck = $latin1.GetString([System.IO.File]::ReadAllBytes($DeckPath))
+    } else { $launcher, $deck = Split-Launcher }
+    $styled = Set-DeckStyle $deck $Style
+    if ($styled -cne $deck) { Write-DeckFile $(if ($DeckPath) { $DeckPath } else { $SelfPath }) ($launcher + $styled) }
+}
+function Select-SavePath([string]$Folder, [string]$Name) {
+    # Tests cannot answer a dialog: they name a folder instead.
+    if ($env:HIT_PRESENTATION_SAVE_FOLDER) { return Join-Path $env:HIT_PRESENTATION_SAVE_FOLDER $Name }
+    Add-Type -AssemblyName System.Windows.Forms
+    $helper = 'HitLaunchWindow' -as [type]
+    $dpi = if ($helper) { $helper::EnterDpi() }
+    $dialog = [System.Windows.Forms.SaveFileDialog]::new()
+    # The browser is in front. An invisible window that stays on top carries the dialog with it.
+    $owner = [System.Windows.Forms.Form]::new()
+    try {
+        $owner.FormBorderStyle = 'None'
+        $owner.StartPosition = 'Manual'
+        $owner.Size = [System.Drawing.Size]::new(1, 1)
+        $owner.Opacity = 0
+        $owner.ShowInTaskbar = $false
+        $owner.TopMost = $true
+        $owner.Show()
+        if ($helper) { $helper::BringOver($owner.Handle.ToInt64()) }
+        $dialog.Title = '另存为'
+        $dialog.Filter = '放映文件 (*.cmd)|*.cmd'
+        $dialog.InitialDirectory = $Folder
+        $dialog.FileName = $Name
+        while ($dialog.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) {
+            if ([System.IO.Path]::GetExtension($dialog.FileName) -eq '.cmd') { return $dialog.FileName }
+            # Another extension could overwrite the HTML with a CMD: ask again with the right one.
+            $dialog.FileName = [System.IO.Path]::GetFileName($dialog.FileName) + '.cmd'
+        }
+    } finally {
+        $dialog.Dispose()
+        $owner.Dispose()
+        if ($helper) { $helper::LeaveDpi($dpi) }
+    }
+}
+function Save-PresentationAs([string]$Style, [string]$Query) {
+    # A new CMD that presents this deck by double click. A dropped HTML takes the place of the
+    # built-in deck, so one file is enough on another computer.
+    $launcher, $deck = Split-Launcher
+    if ($DeckPath) { $deck = $latin1.GetString([System.IO.File]::ReadAllBytes($DeckPath)) }
+    $text = $launcher + (Set-DeckStyle $deck $Style)
+    # The page sends the names of the styles, the current one first: 汇报-科技版 becomes 汇报-红色版.
+    $names = @([Uri]::UnescapeDataString($Query).Split(',') | Where-Object { $_ })
+    $source = if ($DeckPath) { $DeckPath } else { $SelfPath }
+    $name = [System.IO.Path]::GetFileNameWithoutExtension($source)
+    if ($names) {
+        $name = $name -replace ('-(?:' + (($names | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')$'), ''
+        $name += '-' + $names[0]
+    }
+    foreach ($char in [System.IO.Path]::GetInvalidFileNameChars()) { $name = $name.Replace([string]$char, '') }
+    $path = Select-SavePath ([System.IO.Path]::GetDirectoryName($source)) ($name + '.cmd')
+    if (-not $path) { return }
+    Write-DeckFile $path $text
+    Write-Host ('已另存为：{0}' -f $path)
+    return [System.IO.Path]::GetFileName($path)
 }
 [void](Read-Presentation)
 $listener = $null
@@ -412,10 +498,12 @@ try {
     if ($DeckPath) {
         Write-Host ('正在放映：{0}' -f $DeckPath)
         Write-Host '切换风格：在放映页面或工作台按 T，选好的风格会保存到这份 HTML。'
+        Write-Host '另存：按 Ctrl+S，连同这份汇报存成一个新的 CMD，双击即可放映。'
         Write-Host '修改内容：用文本编辑器修改这份 HTML，按 UTF-8 保存后刷新。'
     } else {
         Write-Host '正在放映内置模板；放映自己的汇报：退出后把 HTML 文件拖到此 CMD 上。'
         Write-Host '切换风格：在放映页面或工作台按 T，依次为科技版、浅色版、红色版，选好的风格会保存到此 CMD。'
+        Write-Host '另存：按 Ctrl+S，存成一个新的 CMD。'
         Write-Host '修改内容：编辑此 CMD 末尾的页面文字、CONFIG 和 NOTES，按 UTF-8 保存后刷新。'
     }
     if ($consoleInput) {
@@ -482,7 +570,7 @@ try {
             }
             $headOnly = $Matches[1] -eq 'HEAD'
             $posted = $Matches[1] -eq 'POST'
-            $requestPath = $Matches[2].Split('?')[0]
+            $requestPath, $query = $Matches[2] -split '\?', 2
             $headerLength = 0
             $hostAllowed = $false
             $fromDeck = $false
@@ -499,17 +587,25 @@ try {
             if (-not $hostAllowed) {
                 Send-Response $stream 400 'Bad Request' ([byte[]]@()) $headOnly
             } elseif ($posted) {
-                if (-not $fromDeck -or $requestPath -cnotmatch '^/theme/([a-z][a-z0-9-]{0,31})$') {
+                if (-not $fromDeck -or $requestPath -cnotmatch '^/(theme|save-as)/([a-z][a-z0-9-]{0,31})$') {
                     Send-Response $stream 405 'Method Not Allowed' ([byte[]]@()) $false
                     continue
                 }
+                $action, $style = $Matches[1], $Matches[2]
                 $saveError = $null
-                try { Save-PresentationStyle $Matches[1] } catch { $saveError = $_.Exception.GetBaseException().Message }
+                $savedName = $null
+                try {
+                    # The dialog holds up this loop; the pages are loaded already and go on by themselves.
+                    if ($action -eq 'theme') { Save-PresentationStyle $style }
+                    else { $savedName = Save-PresentationAs $style $query }
+                } catch { $saveError = $_.Exception.GetBaseException().Message }
                 if ($saveError) {
                     Write-Host ''
-                    Write-Host '风格没能保存到文件，本次放映不受影响。'
+                    Write-Host '没能保存到文件，本次放映不受影响。'
                     Write-Host $saveError
                     Send-Response $stream 500 'Internal Server Error' ([byte[]]@()) $false
+                } elseif ($savedName) {
+                    Send-Response $stream 200 'OK' ([System.Text.Encoding]::UTF8.GetBytes($savedName)) $false
                 } else {
                     Send-Response $stream 204 'No Content' ([byte[]]@()) $false
                 }
