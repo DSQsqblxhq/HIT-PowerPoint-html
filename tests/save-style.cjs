@@ -1,10 +1,9 @@
 // The style chosen with T is kept in the file, so it is still there on another computer. Each case
-// ends by opening the saved file in a fresh browser context: same bytes, no shared storage.
-//   opened directly   Ctrl+S asks for the file once, later switches are written by themselves
-//   from the CMD      every switch is posted to the launcher (tests/launcher-*.cjs cover that side)
-//   online            Ctrl+S downloads the deck in the current style
-// Headless browsers have no file dialog, so the picker is replaced here by one that returns a file
-// handle with the same interface.
+// ends by opening the saved file in a fresh browser context: no shared storage.
+//   from the CMD   every switch is posted to the launcher (tests/launcher-*.cjs cover that side)
+//   anywhere       Ctrl+S saves the whole deck in the current style, as a new file or over an old one
+// Headless browsers have no file dialog, so the picker is replaced here by one that behaves like the
+// real one: it empties an existing file before the page gets to write.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -55,100 +54,108 @@ const says = async (page, text) => {
     // --- opened directly --------------------------------------------------------------------
     {
       const file = path.join(folder, '毕业 答辩 100%.html');
-      // Windows line endings, a byte order mark and a stray byte must survive the change.
-      const source = Buffer.concat([Buffer.from([0xEF, 0xBB, 0xBF]), Buffer.from(deck.toString('utf8').replace(/\r?\n/g, '\r\n')), Buffer.from([0xFF])]);
+      // A long title is shrunk on screen; that must not be written into the saved file.
+      const source = Buffer.from(deck.toString('utf8').replaceAll('在此填写汇报题目', '基于深度学习的寒区桥梁结构健康监测与损伤识别方法研究及其工程应用验证')
+        .replace(/(class="closing-title[^"]*"[^>]*>)[^<]*/, '$1恳请各位老师同学批评指正'));
       fs.writeFileSync(file, source);
       const context = await newContext();
-      const picked = {file, name: path.basename(file)};
-      let calls = 0;
-      await context.exposeBinding('pickFile', () => {calls += 1; return picked.name;});
-      await context.exposeBinding('readPicked', () => fs.readFileSync(picked.file).toString('base64'));
-      await context.exposeBinding('writePicked', (_, data) => fs.writeFileSync(picked.file, Buffer.from(data, 'base64')));
+      const target = {file: '', suggested: ''};
+      await context.exposeBinding('pickTarget', (_, suggested) => {
+        target.suggested = suggested;
+        if (target.file) fs.writeFileSync(target.file, '');
+        return target.file && path.basename(target.file);
+      });
+      await context.exposeBinding('writeTarget', (_, text) => fs.writeFileSync(target.file, text));
       await context.addInitScript(() => {
-        window.showOpenFilePicker = async () => {
-          const name = await window.pickFile();
+        window.showSaveFilePicker = async options => {
+          const name = await window.pickTarget(options.suggestedName);
           if (!name) throw new DOMException('The user aborted a request.', 'AbortError');
-          return [{
+          return {
             name,
-            getFile: async () => new File([Uint8Array.from(atob(await window.readPicked()), char => char.charCodeAt(0))], name),
             createWritable: async () => {
               if (window.refuseWriting) throw new DOMException('Permission denied', 'NotAllowedError');
               const parts = [];
-              return new WritableStream({
-                write: part => {parts.push(part);},
-                close: async () => {
-                  const bytes = new Uint8Array(await new Blob(parts).arrayBuffer());
-                  let text = '';
-                  for (const byte of bytes) text += String.fromCharCode(byte);
-                  await window.writePicked(btoa(text));
-                },
-              });
+              return new WritableStream({write: part => {parts.push(part);}, close: async () => window.writeTarget(await new Blob(parts).text())});
             },
-          }];
+          };
         };
       });
       const page = await load(context, `${pathToFileURL(file).href}#/2`);
       await page.keyboard.press('t');
-      await says(page, '按 Ctrl+S 保存到文件');
-      assert.equal(calls, 0, 'T alone must never open a dialog');
+      await says(page, '按 Ctrl+S 另存');
+      assert.equal(target.suggested, '', 'T alone must never open a dialog');
 
-      picked.name = '';
       await page.keyboard.press('Control+s');
       await says(page, '没有保存');
-      picked.name = '另一份.html';
-      await page.keyboard.press('Control+s');
-      await says(page, '没有保存，选中的是另一份文件：另一份.html');
-      picked.name = path.basename(file);
-      await page.evaluate(() => {window.refuseWriting = true;});
-      await page.keyboard.press('Control+s');
-      await says(page, '没有保存');
-      assert.deepEqual(fs.readFileSync(file), source, 'nothing may be written before the user agrees');
+      assert.equal(target.suggested, '毕业 答辩 100%-浅色版.html', 'the suggested name must be a new file');
+      assert.deepEqual(fs.readFileSync(file), source);
 
-      await page.evaluate(() => {window.refuseWriting = false;});
+      // --- as a new file ---
+      const copy = path.join(folder, '毕业 答辩 100%-浅色版.html');
+      target.file = copy;
       await page.keyboard.press('Control+s');
-      await says(page, '已保存到文件');
-      assert.deepEqual(fs.readFileSync(file), inStyle('light', source), 'only the data-cover value may change');
-      assert.equal(await theme(page), 'light');
+      await says(page, `已保存为 ${path.basename(copy)}`);
+      assert.deepEqual(fs.readFileSync(file), source, 'the original must stay as it was');
       assert.equal(await page.evaluate(() => location.hash), '#/2', 'saving must not turn the page');
       assert.equal(await page.evaluate(() => document.documentElement.dataset.role), 'deck', 'Ctrl+S must not start the presentation');
+      const saved = fs.readFileSync(copy, 'utf8');
+      assert.match(saved, /^<!doctype html><html lang="zh-CN" data-cover="light"><head>/);
+      const difference = await page.evaluate(([before, after]) => {
+        // Only the line break after the last script gets lost.
+        const parse = text => new DOMParser().parseFromString(text, 'text/html').documentElement.outerHTML.replace(/\s+(?=<\/body>)/, '');
+        const [a, b] = [parse(before), parse(after)];
+        const at = [...a].findIndex((char, index) => char !== b[index]);
+        return a === b ? '' : `${a.slice(at - 40, at + 80)} | ${b.slice(at - 40, at + 80)}`;
+      }, [inStyle('light', source).toString('utf8'), saved]);
+      assert.equal(difference, '', 'the new file must be the same deck in another style');
+      for (const block of [/const CONFIG=[^\n]*/, /const NOTES=\[[\s\S]*?\n\];/]) {
+        assert.equal(block.exec(saved)[0], block.exec(source.toString('utf8'))[0], 'the editable parts must stay editable');
+      }
+      assert.equal(await elsewhere(saved), 'light', 'the saved file must open in the same style on another computer');
 
-      // The file is known now: switching writes it without another dialog, the last choice wins.
-      calls = 0;
+      // --- over the original, which the dialog empties first ---
+      target.file = file;
       await page.keyboard.press('t');
-      await page.keyboard.press('t');
-      await page.keyboard.press('t');
-      await page.keyboard.press('t');
-      await says(page, '已保存到文件');
-      assert.equal(await theme(page), 'red');
-      assert.deepEqual(fs.readFileSync(file), inStyle('red', source));
-      assert.equal(calls, 0);
-      assert.equal(await elsewhere(fs.readFileSync(file)), 'red', 'the saved file must open in the same style on another computer');
-
-      // Edits made in a text editor meanwhile are kept.
-      const edited = Buffer.from(fs.readFileSync(file, 'latin1').replace('Enter Your Presentation Title Here', 'Edited meanwhile'), 'latin1');
-      fs.writeFileSync(file, edited);
-      await page.keyboard.press('t');
-      await says(page, '已保存到文件');
-      assert.deepEqual(fs.readFileSync(file), Buffer.from(edited.toString('latin1').replace('data-cover="red"', 'data-cover="tech"'), 'latin1'));
-
-      await page.evaluate(() => {window.showOpenFilePicker = undefined;});
-      await page.reload();
-      await page.evaluate(() => {window.showOpenFilePicker = undefined;});
       await page.keyboard.press('Control+s');
-      await says(page, '此浏览器不能修改文件，请改用 Chrome 或 Edge');
+      await says(page, `已保存为 ${path.basename(file)}`);
+      assert.equal(fs.readFileSync(file, 'utf8'), saved.replace('data-cover="light"', 'data-cover="red"'));
+
+      // --- the drive refuses: the emptied file is not the last copy ---
+      await page.evaluate(() => {window.refuseWriting = true;});
+      const rescued = page.waitForEvent('download');
+      await page.keyboard.press('Control+s');
+      assert.equal(fs.readFileSync(await (await rescued).path(), 'utf8'), saved.replace('data-cover="light"', 'data-cover="red"'));
+      await says(page, '没能写入，已改为下载 毕业 答辩 100%-红色版.html');
+
+      // --- saving a saved file again, from the workbench, changes nothing but the style ---
+      const again = await load(context, pathToFileURL(copy).href);
+      const popup = context.waitForEvent('page');
+      await again.keyboard.press('s');
+      await (await popup).waitForLoadState();
+      await again.waitForFunction(() => document.documentElement.dataset.role === 'presenter');
+      target.file = path.join(folder, 'third.html');
+      await again.keyboard.press('t');
+      await again.keyboard.press('Control+s');
+      await says(again, '已保存为 third.html');
+      assert.equal(target.suggested, '毕业 答辩 100%-红色版.html', 'the old style must not stay in the name');
+      assert.equal(fs.readFileSync(target.file, 'utf8'), saved.replace('data-cover="light"', 'data-cover="red"'));
       await context.close();
     }
 
-    // A long file name must not push the hint out of a small window.
+    // Firefox and Safari have no save dialog for pages: they get a download. A long file name must
+    // not push the hint out of a small window.
     {
       const file = path.join(folder, `${'基于深度学习的寒区桥梁损伤识别方法研究'.repeat(3)}.html`);
       fs.writeFileSync(file, deck);
       const context = await newContext();
-      await context.addInitScript(() => {window.showOpenFilePicker = () => new Promise(() => {});});
-      const page = await load(context, pathToFileURL(file).href);
+      await context.addInitScript(() => {window.showSaveFilePicker = undefined;});
+      // After a reload as workbench the role is part of the page, but not of the saved file.
+      const page = await load(context, `${pathToFileURL(file).href}?role=presenter`);
       await page.setViewportSize({width: 760, height: 480});
+      const download = page.waitForEvent('download');
       await page.keyboard.press('Control+s');
-      await says(page, `请在弹出的窗口里选中这份文件：${path.basename(file)}`);
+      assert.match(fs.readFileSync(await (await download).path(), 'utf8'), /^<!doctype html><html lang="zh-CN" data-cover="tech"><head>/);
+      await says(page, `已下载 ${path.basename(file, '.html')}-科技版.html`);
       const box = await page.locator('#theme-switch').boundingBox();
       assert.ok(box.x >= 0 && box.x + box.width <= 760, `the hint must stay on screen, not ${JSON.stringify(box)}`);
       await context.close();
@@ -157,6 +164,7 @@ const says = async (page, text) => {
     // --- from the CMD -------------------------------------------------------------------------
     {
       const context = await newContext();
+      await context.addInitScript(() => {window.showSaveFilePicker = undefined;});
       const posts = [], slow = [];
       let stored = 'tech', works = true;
       await context.route('http://127.0.0.1:8765/**', async route => {
@@ -205,7 +213,7 @@ const says = async (page, text) => {
       // The file cannot be written: the talk goes on, and a copy is one key away.
       works = false;
       await reopened.keyboard.press('t');
-      await says(reopened, '没能写进文件，按 Ctrl+S 下载浅色版');
+      await says(reopened, '没能写进文件，按 Ctrl+S 另存');
       assert.equal(await theme(reopened), 'light');
       const download = reopened.waitForEvent('download');
       await reopened.keyboard.press('Control+s');
@@ -216,6 +224,7 @@ const says = async (page, text) => {
     // --- online ---------------------------------------------------------------------------------
     {
       const context = await newContext();
+      await context.addInitScript(() => {window.showSaveFilePicker = undefined;});
       const methods = new Set();
       await context.route('https://deck.test/**', route => {
         methods.add(route.request().method());
@@ -225,18 +234,18 @@ const says = async (page, text) => {
       const download = page.waitForEvent('download');
       await page.keyboard.press('Control+s');
       const saved = await download;
-      assert.equal(saved.suggestedFilename(), 'HIT-HTML.html');
+      assert.equal(saved.suggestedFilename(), 'HIT-HTML-红色版.html');
       const bytes = fs.readFileSync(await saved.path());
       assert.deepEqual(bytes, inStyle('red'), 'the download must be the deck in the style on screen');
-      await says(page, '已下载红色版');
+      await says(page, '已下载 HIT-HTML-红色版.html');
       assert.equal(await elsewhere(bytes), 'red');
       await page.keyboard.press('t');
-      await says(page, '按 Ctrl+S 下载科技版');
+      await says(page, '按 Ctrl+S 另存');
       assert.deepEqual([...methods], ['GET'], 'the online preview must not be asked to store anything');
       await context.close();
     }
     assert.deepEqual(errors, []);
-    console.log('save style OK: opened directly, from the CMD and online, the saved file opens in the chosen style anywhere');
+    console.log('save style OK: saved as a new file, over the original, from the CMD and online, the deck opens in the chosen style anywhere');
   } finally {
     await browser.close();
     fs.rmSync(folder, {recursive: true, force: true});

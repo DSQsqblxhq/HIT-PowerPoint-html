@@ -79,8 +79,7 @@
 | 打开方式 | 怎样保存 |
 | --- | --- |
 | [Windows 启动器](docs/WINDOWS_LAUNCHER.md) | 切换后自动保存 |
-| 用 Edge / Chrome 直接打开 HTML | 按 `Ctrl+S`，选中这份文件，再点击“保存更改” |
-| 在线预览 | 按 `Ctrl+S`，下载一份当前风格的 HTML |
+| 用浏览器直接打开 HTML，或在线预览 | 按 `Ctrl+S` 另存为新文件；选中原文件则覆盖 |
 
 也可以用文本编辑器，把文件第一行的 `data-cover` 改成 `tech`（科技版）、`light`（浅色版）或 `red`（红色版）。
 
@@ -94,7 +93,7 @@
 
 **Windows 离线双屏**：下载 [HIT-HTML-local.cmd](https://github.com/DSQsqblxhq/HIT-PowerPoint-html/releases/latest/download/HIT-HTML-local.cmd)，把自己的 HTML 拖到它上面，观众画面即可在副屏自动全屏；直接双击则放映内置模板。所有风格、所有汇报共用这一个文件，无需联网、Python 或管理员权限，用法见 [Windows 启动器](docs/WINDOWS_LAUNCHER.md)。
 
-常用快捷键：`←` / `→` 翻页，空格下一页，`F` 全屏，`G` 总览，`S` 演讲，`T` 切换风格，`Ctrl+S` 保存风格。鼠标移至页面底部可显示控制栏。
+常用快捷键：`←` / `→` 翻页，空格下一页，`F` 全屏，`G` 总览，`S` 演讲，`T` 切换风格，`Ctrl+S` 按当前风格另存。鼠标移至页面底部可显示控制栏。
 
 ## 页面与功能
 

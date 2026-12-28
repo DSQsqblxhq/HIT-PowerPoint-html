@@ -8,7 +8,7 @@
  *   THEMES              风格的取值和名称
  *   CONFIG、NOTES        章节配置和逐页讲稿
  *   stage、slides        画布和全部页面
- *   fileAudienceMarkup  双击打开本地文件时，用来写入观众窗口的整页 HTML；其他情况为空
+ *   pageMarkup          直接打开本地文件时的整页 HTML，用于观众窗口和另存；其他情况为空
  *
  * 同一份页面按 role 充当三种窗口：
  *   deck       普通放映
@@ -280,17 +280,14 @@ function showControls() {
 
 /* ===== 切换与保存风格 ===== */
 // 风格只记在文件里，就是第一行 <html> 标签的 data-cover；文件拷到哪台电脑，打开都是保存时的风格。
-//   用启动器放映   按 T 切换后，由启动器写回正在放映的文件
-//   直接打开 HTML  浏览器不让网页自行改文件：按 Ctrl+S，选中这份文件并确认后写入，之后再切换就自动写入
-//   在线预览       按 Ctrl+S，下载一份当前风格的 HTML
+//   按 T       用启动器放映时，由启动器写回正在放映的文件；其他情况只切换显示
+//   按 Ctrl+S  另存一份当前风格的 HTML，也可以选原文件覆盖
 const servedByLauncher =
   location.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(location.hostname);
 const saveShortcut = navigator.platform.startsWith('Mac') ? '⌘S' : 'Ctrl+S';
 let themeTimer = 0;
 // 一次只写一份，后一次等前一次写完，留在文件里的总是最后选的风格。
 let themeSave = Promise.resolve();
-// 按 Ctrl+S 选中、并已允许修改的文件。
-let deckFile = null;
 
 // 只改当前窗口的 data-cover 和网址参数。
 function setTheme(theme) {
@@ -353,73 +350,60 @@ async function withTheme(file, theme) {
   return new Blob([file.slice(0, start), theme, file.slice(start + match[2].length)], {type: 'text/html'});
 }
 
-async function writeTheme(handle, theme) {
-  const page = await withTheme(await handle.getFile(), theme);
-  await page.stream().pipeTo(await handle.createWritable());
-}
-
-// 不必询问就能写入时，写入并返回 true。
-async function storeTheme(theme) {
-  if (servedByLauncher) {
-    return (await fetch('/theme/' + theme, {method: 'POST', keepalive: true})).ok;
-  }
-  if (deckFile) {
-    await writeTheme(deckFile, theme);
-    return true;
-  }
-  return false;
-}
-
-// 切换之后：能自动写入就写入，否则提示怎样保存。在观众窗口切换时不显示提示。
+// 切换之后：由启动器放映时写回文件，其他情况提示怎样保存。在观众窗口切换时不显示提示。
 function keepTheme(showResult = true) {
   themeSave = themeSave.then(async () => {
     const theme = document.documentElement.dataset.cover;
-    const saved = await storeTheme(theme).catch(() => false);
+    const saved =
+      servedByLauncher &&
+      (await fetch('/theme/' + theme, {method: 'POST', keepalive: true}).then(
+        response => response.ok,
+        () => false,
+      ));
     if (!showResult || theme !== document.documentElement.dataset.cover) {
       return;
     }
-    if (saved) {
-      showThemePanel('已保存到文件');
-    } else if (location.protocol === 'file:') {
-      showThemePanel(`按 ${saveShortcut} 保存到文件`);
-    } else {
-      const failure = servedByLauncher ? '没能写进文件，' : '';
-      showThemePanel(`${failure}按 ${saveShortcut} 下载${THEMES[theme]}`);
-    }
+    const failure = servedByLauncher ? '没能写进文件，' : '';
+    showThemePanel(saved ? '已保存到文件' : `${failure}按 ${saveShortcut} 另存`);
   });
 }
 
-// 按 Ctrl+S：保存当前风格，返回要显示的结果。
-async function saveDeck() {
+function downloadPage(page, name) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(page);
+  link.download = name;
+  link.click();
+}
+
+// 按 Ctrl+S：把当前风格的整份 HTML 另存，返回要显示的结果。
+async function saveDeckAs() {
   const theme = document.documentElement.dataset.cover;
-  const fileName = decodeURIComponent(location.pathname.split('/').pop()) || 'HIT-HTML.html';
-  if (await storeTheme(theme).catch(() => false)) {
-    return '已保存到文件';
+  const styleNames = Object.values(THEMES).join('|');
+  const deckName = decodeURIComponent(location.pathname.split('/').pop())
+    .replace(/\.html?$/i, '')
+    .replace(new RegExp(`-(?:${styleNames})$`), '');
+  const suggestedName = `${deckName || 'HIT-HTML'}-${THEMES[theme]}.html`;
+  // 选中已有文件并确认替换后，浏览器会立刻清空它，所以先备好全部内容，再打开对话框。
+  const source = pageMarkup
+    ? new Blob([pageMarkup.replace(/(<html\b[^>]*?) data-role="[a-z]+"/, '$1')])
+    : await (await fetch(location.pathname)).blob();
+  const page = await withTheme(source, theme);
+  if (!window.showSaveFilePicker) {
+    downloadPage(page, suggestedName);
+    return `已下载 ${suggestedName}`;
   }
-  if (location.protocol !== 'file:') {
-    const response = await fetch(location.pathname);
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(await withTheme(await response.blob(), theme));
-    link.download = fileName;
-    link.click();
-    return `已下载${THEMES[theme]}`;
-  }
-  if (!window.showOpenFilePicker) {
-    return '此浏览器不能修改文件，请改用 Chrome 或 Edge';
-  }
-  // 对话框会挡住提示，先留一点时间看清要选哪个文件。
-  showThemePanel(`请在弹出的窗口里选中这份文件：${fileName}`, true);
-  await new Promise(resolve => setTimeout(resolve, 1200));
-  const [handle] = await showOpenFilePicker({
-    types: [{description: 'HTML', accept: {'text/html': ['.html', '.htm']}}],
+  const handle = await showSaveFilePicker({
+    suggestedName,
+    types: [{description: 'HTML', accept: {'text/html': ['.html']}}],
   });
-  // 同一个文件名，大小写和 Unicode 写法可能不同。
-  if (handle.name.normalize().toLowerCase() !== fileName.normalize().toLowerCase()) {
-    return `没有保存，选中的是另一份文件：${handle.name}`;
+  try {
+    await page.stream().pipeTo(await handle.createWritable());
+  } catch {
+    // 选中的文件这时可能已被清空，至少给出一份完整的副本。
+    downloadPage(page, suggestedName);
+    return `没能写入，已改为下载 ${suggestedName}`;
   }
-  await writeTheme(handle, theme);
-  deckFile = handle;
-  return '已保存到文件';
+  return `已保存为 ${handle.name}`;
 }
 
 /* ===== 讲稿与计时 ===== */
@@ -1363,7 +1347,7 @@ function writeAudiencePage(popup) {
   const page = popup.document;
   page.open();
   popup.history.replaceState(null, '', roleUrl());
-  page.write(fileAudienceMarkup);
+  page.write(pageMarkup);
   page.close();
 }
 
@@ -1529,7 +1513,7 @@ async function openAudience() {
     if (!peerWindow || peerWindow.closed) {
       retireAudienceId();
       peerWindow = window.open(
-        fileAudienceMarkup ? 'about:blank' : roleUrl(),
+        pageMarkup ? 'about:blank' : roleUrl(),
         'hit-audience-' + session,
         `popup=yes,left=${box.left},top=${box.top},width=${box.width},height=${box.height}`,
       );
@@ -1539,7 +1523,7 @@ async function openAudience() {
         rememberRole(role);
       }
       setConnected(false);
-      if (peerWindow && fileAudienceMarkup) {
+      if (peerWindow && pageMarkup) {
         writeAudiencePage(peerWindow);
       }
     }
@@ -1827,7 +1811,7 @@ async function requestAudienceFullscreen() {
   fullscreenNotice = '正在请求副屏全屏…';
   showScreenStatus();
   try {
-    if (fileAudienceMarkup) {
+    if (pageMarkup) {
       const ready = reopenAudienceIfLost(popup);
       if (ready === null) {
         finishFullscreenRequest(
@@ -2599,7 +2583,7 @@ document.addEventListener('keydown', event => {
   ) {
     event.preventDefault();
     if (!event.repeat) {
-      themeSave = themeSave.then(saveDeck).then(showThemePanel, () => showThemePanel('没有保存'));
+      themeSave = themeSave.then(saveDeckAs).then(showThemePanel, () => showThemePanel('没有保存'));
     }
     return;
   }

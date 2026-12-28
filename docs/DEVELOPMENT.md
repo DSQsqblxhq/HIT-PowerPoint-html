@@ -55,15 +55,19 @@ npm run screenshots             # 更新 README 预览图
 
 ## 风格怎样保存
 
-选好的风格只写在文件里，不使用浏览器存储，这样文件拷到别的电脑也不变。保存时只替换 `data-cover` 的值，其他字节原样写回。
+选好的风格只写在文件里，不使用浏览器存储，这样文件拷到别的电脑也不变。保存时只改 `data-cover` 的值。
 
-| 打开方式 | 由谁写入 |
+| 操作 | 由谁写入 |
 | --- | --- |
-| Windows 启动器 | 页面向 `/theme/<取值>` 发送 POST，由 `tools/local/Start-Presentation.ps1` 的 `Save-PresentationStyle` 改写文件。只接受来源为本机放映地址的请求 |
-| 直接打开 HTML | 页面用浏览器的文件接口（`showOpenFilePicker`）改写用户选中的文件，只有 Chrome 和 Edge 支持 |
-| 在线预览 | 页面生成当前风格的 HTML 供下载 |
+| 用 Windows 启动器放映时按 `T` | 页面向 `/theme/<取值>` 发送 POST，由 `tools/local/Start-Presentation.ps1` 的 `Save-PresentationStyle` 改写文件，其他字节原样写回。只接受来源为本机放映地址的请求 |
+| 按 `Ctrl+S` | 页面用另存为对话框（`showSaveFilePicker`）写入整份 HTML；浏览器不支持时改为下载 |
 
-双屏放映时只由工作台写入。测试见 `tests/save-style.cjs`（页面）和 `tests/launcher-deck.cjs`、`tests/local-launcher.cjs`（启动器）。浏览器的文件对话框无法自动测试，页面测试里用替身代替；改动这一部分后，在 Windows 的 Chrome 和 Edge 里各手动保存一次。
+按 `Ctrl+S` 时要注意两点：
+
+- 用户确认替换后，浏览器会立刻清空原文件，所以全部内容必须在打开对话框之前备好，写入失败时改为下载。
+- 直接打开的 HTML 读不到自己的源文件，内容来自 `HIT-HTML.html` 最后一段脚本开头的 `pageMarkup`。在它之前运行的脚本不能修改页面，否则改动会写进新文件。
+
+双屏放映时只由工作台写入。测试见 `tests/save-style.cjs`（页面）和 `tests/launcher-deck.cjs`、`tests/local-launcher.cjs`（启动器）。浏览器的文件对话框无法自动测试，页面测试里用替身代替；改动这一部分后，在 Windows 的 Chrome 和 Edge 里各手动另存、覆盖一次。
 
 ## 发布版本
 
