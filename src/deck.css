@@ -1134,7 +1134,7 @@ p {
 .cv-d1 {
   stop-color:var(--cv-dim-1)
 }
-/* 主楼两翼现在用描边画；v1.4.2 及更早的封面和结束页用填充，复制过来也要能显示 */
+/* 主楼两翼现在用描边画；以前的模板里，封面和结束页用填充，复制过来也要能显示 */
 .cv-block {
   fill:var(--cv-block);
   stroke:var(--cv-block);

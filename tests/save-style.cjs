@@ -246,7 +246,7 @@ const speaks = async (page, text) => assert.equal(await page.locator('#announcem
       answer = {status: 500};
       await reopened.keyboard.press('Control+s');
       await says(reopened, '没能保存，原因见终端窗口');
-      // A launcher from before v1.4.3 refuses the request: the browser saves the HTML instead.
+      // An older launcher refuses the request: the browser saves the HTML instead.
       answer = {status: 405};
       const download = reopened.waitForEvent('download');
       await reopened.keyboard.press('Control+s');
