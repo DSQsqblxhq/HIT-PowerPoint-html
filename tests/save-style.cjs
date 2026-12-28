@@ -139,6 +139,21 @@ const says = async (page, text) => {
       await context.close();
     }
 
+    // A long file name must not push the hint out of a small window.
+    {
+      const file = path.join(folder, `${'基于深度学习的寒区桥梁损伤识别方法研究'.repeat(3)}.html`);
+      fs.writeFileSync(file, deck);
+      const context = await newContext();
+      await context.addInitScript(() => {window.showOpenFilePicker = () => new Promise(() => {});});
+      const page = await load(context, pathToFileURL(file).href);
+      await page.setViewportSize({width: 760, height: 480});
+      await page.keyboard.press('Control+s');
+      await says(page, `请在弹出的窗口里选中这份文件：${path.basename(file)}`);
+      const box = await page.locator('#theme-switch').boundingBox();
+      assert.ok(box.x >= 0 && box.x + box.width <= 760, `the hint must stay on screen, not ${JSON.stringify(box)}`);
+      await context.close();
+    }
+
     // --- from the CMD -------------------------------------------------------------------------
     {
       const context = await newContext();
