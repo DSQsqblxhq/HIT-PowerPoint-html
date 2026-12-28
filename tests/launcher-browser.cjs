@@ -163,8 +163,8 @@ const until = async (condition, message, timeout = 20000) => {
     assert.ok(await viewer.evaluate(() => !!document.fullscreenElement), 'Switching the style must keep the audience fullscreen');
     // The choice is written into the CMD, whichever window T was pressed in.
     const storedStyle = file => /<html lang="zh-CN" data-cover="([a-z]+)">/.exec(fs.readFileSync(file, 'utf8'))[1];
-    const panelNote = page => page.evaluate(() => document.querySelector('#theme-switch.visible small')?.textContent);
-    await until(async () => await panelNote(first.page) === '已保存到文件', 'The workbench must confirm that the style was saved');
+    const toast = page => page.evaluate(() => document.querySelector('#toast.visible')?.textContent);
+    await until(async () => await toast(first.page) === '已保存到文件', 'The workbench must confirm that the style was saved');
     assert.equal(storedStyle(single), 'light');
     await viewer.bringToFront();
     await viewer.keyboard.press('t');
