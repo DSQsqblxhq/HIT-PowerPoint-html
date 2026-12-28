@@ -2570,8 +2570,11 @@ function endPresenting() {
 //   Q    直接结束
 // 演讲进行中（全屏或双屏）要连按两次，免得误触。
 const CONFIRM_MS = 3400;
-let quitAskedAt = 0;
+let quitAsked = {key: '', at: 0};
 let steppedBackAt = 0;
+// 由 fullscreenchange 更新。退出全屏时，fullscreenElement 比这个事件早一点变空，这段空档里的按键不能
+// 当成是在普通窗口按的。
+let pageFullscreen = false;
 
 function quitPresentation(key) {
   const now = Date.now();
@@ -2579,11 +2582,10 @@ function quitPresentation(key) {
   if (key === 'Esc' && now - steppedBackAt < 800) {
     return;
   }
-  // F11 全屏不会出现在 fullscreenElement 里。
-  const talking =
-    role !== 'deck' || document.fullscreenElement || matchMedia('(display-mode: fullscreen)').matches;
-  if (talking && now - quitAskedAt > CONFIRM_MS) {
-    quitAskedAt = now;
+  // 按 F11 的全屏不触发 fullscreenchange，要另外判断。
+  const talking = role !== 'deck' || pageFullscreen || matchMedia('(display-mode: fullscreen)').matches;
+  if (talking && (quitAsked.key !== key || now - quitAsked.at > CONFIRM_MS)) {
+    quitAsked = {key, at: now};
     showToast(`再按一次 ${key} 结束放映`, {messageOnly: true});
     return;
   }
@@ -2775,11 +2777,12 @@ document.querySelector('.deck-viewport').addEventListener('dblclick', () => {
 });
 
 document.addEventListener('fullscreenchange', () => {
+  pageFullscreen = !!document.fullscreenElement;
   // 网页全屏时按 Esc，由浏览器退出全屏，网页收不到这个按键。
-  if (!document.fullscreenElement) {
+  if (!pageFullscreen) {
     steppedBackAt = Date.now();
   }
-  byId('fullscreen').textContent = document.fullscreenElement ? '退出全屏' : '全屏';
+  byId('fullscreen').textContent = pageFullscreen ? '退出全屏' : '全屏';
   if (role === 'audience') {
     send('fullscreen', {fullscreen: !!document.fullscreenElement});
   }

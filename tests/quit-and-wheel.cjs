@@ -123,6 +123,9 @@ const settle = page => page.waitForTimeout(900);
       await audience.keyboard.press('q');
       await posted(session, [], 'the question must be asked again after it has disappeared');
       await audience.keyboard.press('Escape');
+      await says(audience, '再按一次 Esc 结束放映');
+      await posted(session, [], 'the question names the key that answers it');
+      await audience.keyboard.press('Escape');
       await posted(session, ['/quit'], 'the second press must end the talk');
       await session.context.close();
     }
@@ -133,8 +136,11 @@ const settle = page => page.waitForTimeout(900);
       await page.keyboard.press('q');
       await says(page, '再按一次 Q 结束放映');
       await posted(session, [], 'fullscreen is a talk');
-      // A real Esc is taken by the browser, which leaves fullscreen without telling the page.
+      // A real Esc is taken by the browser, which leaves fullscreen without telling the page. The next
+      // one can arrive a moment before the page hears of it, or right after.
       await page.evaluate(() => document.exitFullscreen());
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(200);
       await page.keyboard.press('Escape');
       await posted(session, [], 'the second half of a double press must not end the talk');
       await settle(page);
