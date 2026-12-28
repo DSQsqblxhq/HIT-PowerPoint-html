@@ -98,12 +98,32 @@ jobs:
           name: previews
           path: docs/screenshots
 
+      # The release page shows these pictures too, so they come first. If main has moved on while the
+      # tests ran, the push is refused and the run stops before anything is public.
+      - name: Commit the previews
+        run: |
+          set -euo pipefail
+          git add docs/screenshots
+          if git diff --cached --quiet; then
+            echo 'The previews are unchanged.'
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Update preview screenshots'
+          git push
+
       - name: Upload, verify and publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
+          # Links relative to docs/ do not work on a release page. The pictures get the address they have
+          # in this commit, so an old release keeps showing its own look.
+          notes="$RUNNER_TEMP/release-notes.md"
+          pictures="https://raw.githubusercontent.com/$GH_REPO/$(git rev-parse HEAD)/docs/screenshots/"
+          sed -E "s#([(\"])screenshots/#\\1$pictures#g" "docs/RELEASE_v$VERSION.md" > "$notes"
           files=(dist/*)
           if gh release view "v$VERSION" > /dev/null 2>&1; then
             gh release upload "v$VERSION" "${files[@]}" --clobber
@@ -111,26 +131,13 @@ jobs:
             gh release create "v$VERSION" "${files[@]}" \
               --target "$GITHUB_SHA" \
               --title "HIT-HTML v$VERSION" \
-              --notes-file "docs/RELEASE_v$VERSION.md" \
+              --notes-file "$notes" \
               --draft
           fi
           published="$RUNNER_TEMP/release-v$VERSION"
           gh release download "v$VERSION" --dir "$published"
           diff -r dist "$published"
-          gh release edit "v$VERSION" --draft=false --latest --notes-file "docs/RELEASE_v$VERSION.md"
-
-      - name: Commit the README previews
-        run: |
-          set -euo pipefail
-          git add docs/screenshots
-          if git diff --cached --quiet; then
-            echo 'The README previews are unchanged.'
-            exit 0
-          fi
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -m 'Update preview screenshots'
-          git push
+          gh release edit "v$VERSION" --draft=false --latest --notes-file "$notes"
 
   online-preview:
     needs: release

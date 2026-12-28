@@ -8,7 +8,7 @@
 | --- | --- |
 | `HIT-HTML.html` | 唯一的模板：页面、`CONFIG`、`NOTES` 和底图在这里修改，样式与脚本由构建写入 |
 | `src/` | 样式和放映脚本的源码，决定内容怎么显示、怎么操作 |
-| `tools/` | 构建脚本、Windows 启动器源码、预览截图脚本 |
+| `tools/` | 构建脚本、Windows 启动器源码、配图脚本 |
 | `tests/` | 自动测试 |
 | `dist/` | 构建得到的下载文件，不提交 |
 
@@ -40,7 +40,7 @@ npm run test:theme              # 切换风格（含双屏同步）和保存风�
 npm run test:keys               # 在放映窗口按 Esc、Q 结束放映，工作台里用滚轮翻页
 npm run test:print              # PDF 导出
 npm run test:deck               # 拖入启动器的汇报；test:offline 测试 CMD 损坏后的恢复
-npm run screenshots             # 更新 README 预览图
+npm run screenshots             # 更新文档里的截图，见“配图”
 ```
 
 - 需要浏览器的测试默认使用 Playwright 的 Chromium；设置 `HIT_CHROME_CHANNEL=chrome` 可改用已安装的 Chrome。启动器测试需要 PowerShell。
@@ -63,7 +63,7 @@ CMD 由 `tools/package_local.py` 生成。样式、脚本、图形和工作台�
 1. 在 `src/deck.css` 中参照 `:root[data-cover=light]` 增加一组变量。浅色版就是只换颜色的例子，不需要新底图。
 2. 需要新底图时，参照红色版，把图形加到 `HIT-HTML.html` 的 `#hit-artwork`，在封面、`<template id="contents-art">` 和结束页各加一个引用它的 `<svg class="blueprint-art art-名称">`，并在 `src/deck.css` 中控制显示。
 3. 把取值和中文名称加到 `HIT-HTML.html` 第一段脚本的 `THEMES`（按 `T` 时按这里的顺序切换），并加到 `tests/layout-fit.cjs`。取值以小写字母开头，只用小写字母、数字和连字符。
-4. 在 README 的风格表中加上预览图和在线预览链接，`npm test` 会检查。
+4. 在 README 加上在线预览链接，`npm test` 会检查；把取值加到 `tools/take_screenshots.cjs` 的 `styles`，三种风格的对照图会多出一列。
 
 ## 风格怎样保存
 
@@ -85,12 +85,23 @@ CMD 由 `tools/package_local.py` 生成。样式、脚本、图形和工作台�
 
 测试见 `tests/theme-switch.cjs`、`tests/save-style.cjs`（页面）和 `tests/launcher-deck.cjs`、`tests/local-launcher.cjs`（启动器）。保存窗口无法自动测试：页面测试用替身代替，启动器测试用环境变量 `HIT_PRESENTATION_SAVE_FOLDER` 指定保存的文件夹。改动这一部分后，在 Windows 上用 Chrome 或 Edge 手动另存、覆盖各一次。
 
+## 配图
+
+README、使用指南和发布说明里的图都在 `docs/screenshots/`。文件名带 `-phone` 的给手机看，由 README 里的 `<picture>` 按窗口宽度选用。
+
+| 文件 | 内容 | 怎样更新 |
+| --- | --- | --- |
+| `pages`、`presenter`、`styles` | 六页一览、演讲者工作台、三种风格对照 | `npm run screenshots`，发布时也会自动更新 |
+| `hero` | README 首图 | `python tools/build_hero.py`，改了底图、颜色或图上的文字才需要运行 |
+
+截图里的汇报《冰为什么这么滑》不是另一份模板，由 `tools/example_deck.cjs` 在 `HIT-HTML.html` 上填好内容得到。运行 `node tools/example_deck.cjs 示例.html` 可以生成一份，用浏览器打开查看。模板的占位文字改动后，截图脚本会报错并列出对不上的几条，照新文字修改 `tools/example_deck.cjs` 即可。
+
 ## 发布版本
 
 推送到 `main` 只运行测试。下载文件和在线预览都在发布时更新，两者始终是同一版。发布步骤：
 
-1. 修改 `HIT-HTML.html` 中 `<meta name="version">` 和开头注释里的版本号，新建 `docs/RELEASE_v<版本号>.md`，合并到 `main`。
-2. 在 GitHub 的 Actions 页面选择 **Publish Release**，点击 **Run workflow**。流程会重新测试，把通过测试的下载文件设为最新版本，再更新 README 预览图和在线预览。
+1. 修改 `HIT-HTML.html` 中 `<meta name="version">` 和开头注释里的版本号，新建 `docs/RELEASE_v<版本号>.md`，合并到 `main`。发布说明里可以放图，写成 `<img src="screenshots/文件名" width="800" alt="说明">`，发布时会自动换成固定在这一版的完整地址。
+2. 在 GitHub 的 Actions 页面选择 **Publish Release**，点击 **Run workflow**。流程会重新测试，更新截图，把通过测试的下载文件设为最新版本，再更新在线预览。
 
 已经发布的版本不会被覆盖：版本号没有修改时，流程会停止并提示。确实需要替换同一版本的文件时，运行前勾选 `replace`。
 

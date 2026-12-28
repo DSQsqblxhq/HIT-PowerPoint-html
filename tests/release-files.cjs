@@ -1,5 +1,5 @@
 // A release has two files, the committed deck and its Windows launcher. The README offers exactly
-// those, and shows every style that the deck contains.
+// those and links to every style that the deck contains. No picture is missing or left over.
 const assert = require('node:assert/strict');
 const {spawnSync} = require('node:child_process');
 const fs = require('node:fs');
@@ -43,7 +43,13 @@ const readme = read('README.md');
 const linked = new Set([...readme.matchAll(/releases\/latest\/download\/([\w.-]+)/g)].map(([, name]) => name));
 assert.deepEqual([...linked].sort(), [...files].sort(), 'README download links must match the files built for a release');
 for (const style of styles.filter((name) => name !== own[1])) {
-  assert.ok(readme.includes(`HIT-HTML.html?theme=${style}"`), `the README must link to a preview of ${style}`);
+  assert.ok(readme.includes(`HIT-HTML.html?theme=${style})`), `the README must link to a preview of ${style}`);
 }
+
+// --- pictures ---------------------------------------------------------------------------
+const documents = ['README.md', ...fs.readdirSync(path.join(root, 'docs')).filter((name) => name.endsWith('.md')).map((name) => `docs/${name}`)];
+const shown = new Set(documents.flatMap((name) => [...read(name).matchAll(/[("](?:docs\/)?screenshots\/([\w.-]+)[)"]/g)].map(([, picture]) => picture)));
+assert.deepEqual([...shown].sort(), fs.readdirSync(path.join(root, 'docs', 'screenshots')).sort(),
+  'docs/screenshots must hold exactly the pictures that the README and docs/ show');
 
 console.log(`release files OK: ${files.join(', ')} (styles: ${styles.join(', ')})`);
