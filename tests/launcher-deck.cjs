@@ -1,7 +1,7 @@
 // Verifies that one launcher presents any deck dropped on it: the file itself is served, edits
 // show on refresh, the style chosen with T is saved into it and nothing else is, saving as makes a
-// CMD that presents the deck without the HTML, a missing file is reported without ending the talk,
-// and only HTML is accepted.
+// CMD that presents the deck without the HTML, only the presentation itself can end the launcher, a
+// missing file is reported without ending the talk, and only HTML is accepted.
 const assert = require('node:assert/strict');
 const {spawn} = require('node:child_process');
 const fs = require('node:fs');
@@ -161,7 +161,14 @@ const run = (command, args, options) => {
     assert.deepEqual(await get(alone.url), {status: 200, body: expected});
     const again = await get(new URL(`/save-as/red?${encodeURIComponent('红色版,科技版,浅色版,红色版')}`, alone.url), {method: 'POST', headers: {Origin: new URL(alone.url).origin}});
     assert.equal(again.body.toString('utf8'), '我的汇报 & (终稿)!-红色版.cmd', alone.logs);
-    await quit(alone);
+
+    // --- Q or Esc in a presentation window ends the launcher, a request from elsewhere does not ---
+    const end = (method, headers) => get(new URL('/quit', alone.url), {method, headers}).then(({status}) => status);
+    assert.equal(await end('GET', {Origin: new URL(alone.url).origin}), 404);
+    for (const headers of [{}, {Origin: 'https://example.com'}, {Origin: 'null'}]) assert.equal(await end('POST', headers), 405);
+    assert.equal((await get(alone.url)).status, 200, 'refused requests must not end the presentation');
+    assert.equal(await end('POST', {Origin: new URL(alone.url).origin}), 204);
+    assert.equal(await Promise.race([alone.closed, pause(8000).then(() => 'timeout')]), 0, alone.logs);
 
     fs.writeFileSync(deck, page('修改后的汇报'));
     assert.deepEqual(fs.readdirSync(folder).sort(), ['HIT-HTML-local.cmd', 'USB 盘', 'ready.json', path.basename(deck)].sort(), 'no temporary copy may stay behind');
@@ -190,7 +197,7 @@ const run = (command, args, options) => {
       assert.equal(result, 1, `${path.basename(target)} must be refused: ${attempt.logs}`);
       assert.equal(fs.existsSync(refused), false);
     }
-    console.log('PASS dropped deck: exact file, edits on refresh, style saved into the file, saved as a CMD that works alone, missing file reported, only HTML accepted');
+    console.log('PASS dropped deck: exact file, edits on refresh, style saved into the file, saved as a CMD that works alone and is ended by the page, missing file reported, only HTML accepted');
   } finally {
     for (const server of servers.filter(({code}) => code === null)) {
       if (windows) await run('taskkill.exe', ['/pid', String(server.child.pid), '/T', '/F'], {windowsHide: true}).closed;

@@ -93,7 +93,7 @@
 
 **Windows 离线双屏**：下载 [HIT-HTML-local.cmd](https://github.com/DSQsqblxhq/HIT-PowerPoint-html/releases/latest/download/HIT-HTML-local.cmd)，把自己的 HTML 拖到它上面，观众画面即可在副屏自动全屏；直接双击则放映内置模板。所有风格、所有汇报共用这一个文件，无需联网、Python 或管理员权限，用法见 [Windows 启动器](docs/WINDOWS_LAUNCHER.md)。
 
-常用快捷键：`←` / `→` 翻页，空格下一页，`F` 全屏，`G` 总览，`S` 演讲，`T` 切换风格，`Ctrl+S` 按当前风格另存。鼠标移至页面底部可显示控制栏。
+常用快捷键：`←` / `→` 翻页，空格下一页，`F` 全屏，`G` 总览，`S` 演讲，`T` 切换风格，`Ctrl+S` 按当前风格另存。滚轮也可以翻页，在演讲者工作台里同样有效。用 CMD 放映时，按 `Esc` 或 `Q` 结束放映。鼠标移至页面底部可显示控制栏。
 
 ## 页面与功能
 

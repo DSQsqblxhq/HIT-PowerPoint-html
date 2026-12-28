@@ -97,8 +97,10 @@ const until = async (condition, message, timeout = 20000) => {
     assert.equal(await session.page.evaluate(() => !!document.fullscreenElement), false, 'Homepage must not enter DOM fullscreen');
     return session;
   };
-  const quit = async (session, key) => {
-    session.process.stdin.write(key);
+  const quit = async (session, key, page) => {
+    // In a presentation window the key reaches the launcher through the page, which closes on the way.
+    if (page) await page.keyboard.press(key).catch(() => {});
+    else session.process.stdin.write(key);
     await until(() => session.closed, 'Quit key did not close the launcher: ' + session.logs, 10000);
     assert.equal(session.process.exitCode, 0, session.logs);
     assert.equal(session.browser.isConnected(), false, 'Every window of the owned browser must close');
@@ -211,8 +213,8 @@ const until = async (condition, message, timeout = 20000) => {
     }
     await quit(third, '\x03');
     const fourth = await start('fourth', first.info.port);
-    await quit(fourth, 'q');
-    console.log('PASS managed browser: launch display, windowed homepage/workbench, automatic audience fullscreen after activation expiry, restored-bounds/fullscreen override, Q/Esc/Ctrl+C, isolated concurrent browsers, persistent preferences and a style saved into the CMD');
+    await quit(fourth, 'Escape', fourth.page);
+    console.log('PASS managed browser: launch display, windowed homepage/workbench, automatic audience fullscreen after activation expiry, restored-bounds/fullscreen override, Q/Esc/Ctrl+C in the terminal, Esc in the presentation, isolated concurrent browsers, persistent preferences and a style saved into the CMD');
   } finally {
     for (const session of sessions) {
       if (!session.closed) {

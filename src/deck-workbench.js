@@ -349,20 +349,21 @@ function hideNoticesLater() {
   }
 }
 
-function showThemePanel(pinned = false) {
+function showThemePanel(pinned = false, messageOnly = false) {
   // 总览会盖住整个页面，打开时要放进总览里，才看得见、点得到。
   const overview = byId('overview-modal');
   const host = overview.open ? overview : document.body;
   if (notices.parentNode !== host) {
     host.append(notices);
   }
+  notices.classList.toggle('message-only', messageOnly);
   byId('theme-switch').classList.add('visible');
   noticesPinned = pinned;
   hideNoticesLater();
 }
 
-// 轻提示：一句话，或一个“另存”按钮，或两者都有。
-function showToast(text, {offerSave = false, keepOpen = false} = {}) {
+// 轻提示：一句话，或一个“另存”按钮，或两者都有。messageOnly：与风格无关的话，不带提示条。
+function showToast(text, {offerSave = false, keepOpen = false, messageOnly = false} = {}) {
   const toast = byId('toast');
   const content = byId('toast-text');
   const parts = [];
@@ -381,12 +382,17 @@ function showToast(text, {offerSave = false, keepOpen = false} = {}) {
     parts.push(button);
   }
   content.replaceChildren(...parts);
-  showThemePanel(keepOpen);
+  showThemePanel(keepOpen, messageOnly);
   toast.classList.add('visible');
   content.style.maxWidth = `${notices.clientWidth - byId('theme-switch').offsetWidth - 12}px`;
   toast.style.width = `${Math.ceil(content.getBoundingClientRect().width)}px`;
-  byId('announcement').textContent =
-    `当前为${THEMES[currentTheme()]}，` + [text, offerSave && `按 ${saveShortcut} 另存`].filter(Boolean).join('，');
+  byId('announcement').textContent = [
+    !messageOnly && `当前为${THEMES[currentTheme()]}`,
+    text,
+    offerSave && `按 ${saveShortcut} 另存`,
+  ]
+    .filter(Boolean)
+    .join('，');
 }
 
 // 按 T 换到下一种风格；点击提示条里的名称，直接换到那一种。
@@ -449,6 +455,7 @@ function saveDeck() {
     .then(showToast, () => showToast('没有保存'))
     .finally(() => {
       savingAs = false;
+      steppedBackAt = Date.now();
     });
 }
 
@@ -1173,6 +1180,9 @@ function buildPresenter() {
     option.textContent = `第 ${index + 1} 页 · ${slideTitle(index)}`;
     byId('presenter-slide').append(option);
   });
+  if (servedByLauncher) {
+    document.querySelector('.p-footer span').append(' · Q 结束放映');
+  }
   enableCardDragging();
   if ('ResizeObserver' in window) {
     const observer = new ResizeObserver(() => fitPreviews());
@@ -1217,12 +1227,16 @@ function canArrangeCards() {
   return innerWidth > 900 && innerHeight > 640;
 }
 
-// 各卡片的默认位置和大小，按工作区的比例计算。
-const DEFAULT_LAYOUT = {
-  current: {x: 0, y: 0, w: 0.61, h: 0.64},
-  next: {x: 0.625, y: 0, w: 0.375, h: 0.37},
-  script: {x: 0.625, y: 0.39, w: 0.375, h: 0.61},
-  timer: {x: 0, y: 0.66, w: 0.61, h: 0.34},
+// 各卡片的默认位置和大小，按工作区的比例计算。计时卡片至少 TIMER_HEIGHT 高，放得下翻页按钮。
+const TIMER_HEIGHT = 170;
+const defaultLayout = height => {
+  const timer = Math.min(0.5, Math.max(0.34, TIMER_HEIGHT / height));
+  return {
+    current: {x: 0, y: 0, w: 0.61, h: 0.98 - timer},
+    next: {x: 0.625, y: 0, w: 0.375, h: 0.37},
+    script: {x: 0.625, y: 0.39, w: 0.375, h: 0.61},
+    timer: {x: 0, y: 1 - timer, w: 0.61, h: timer},
+  };
 };
 
 const clamp = (value, min, max) => Math.max(min, Math.min(value, max));
@@ -1237,9 +1251,9 @@ function applyCardLayout() {
   }
   const {width, height} = workspace.getBoundingClientRect();
   cards.forEach(card => {
-    let place = cardLayout?.[card.dataset.card] || DEFAULT_LAYOUT[card.dataset.card];
+    let place = cardLayout?.[card.dataset.card];
     if (!place || !['x', 'y', 'w', 'h'].every(key => Number.isFinite(place[key]))) {
-      place = DEFAULT_LAYOUT[card.dataset.card];
+      place = defaultLayout(height)[card.dataset.card];
     }
     const cardWidth = clamp(place.w * width, Math.min(230, width), width);
     const cardHeight = clamp(place.h * height, Math.min(150, height), height);
@@ -2550,6 +2564,48 @@ function endPresenting() {
   }
 }
 
+/* ===== 结束放映 ===== */
+// 用启动器放映时，在任何一个放映窗口按 Esc 或 Q，都和在终端里按一样：关闭全部放映窗口和本地服务。
+//   Esc  逐级退出：先关闭总览、退出全屏或工作台，回到普通窗口后再按才结束
+//   Q    直接结束
+// 演讲进行中（全屏或双屏）要连按两次，免得误触。
+const CONFIRM_MS = 3400;
+let quitAskedAt = 0;
+let steppedBackAt = 0;
+
+function quitPresentation(key) {
+  const now = Date.now();
+  // 关闭总览或保存窗口、退出全屏或工作台时，多按的一下 Esc 不算。
+  if (key === 'Esc' && now - steppedBackAt < 800) {
+    return;
+  }
+  // F11 全屏不会出现在 fullscreenElement 里。
+  const talking =
+    role !== 'deck' || document.fullscreenElement || matchMedia('(display-mode: fullscreen)').matches;
+  if (talking && now - quitAskedAt > CONFIRM_MS) {
+    quitAskedAt = now;
+    showToast(`再按一次 ${key} 结束放映`, {messageOnly: true});
+    return;
+  }
+  showToast('正在结束放映…', {messageOnly: true, keepOpen: true});
+  // 正在保存时，等它写完。
+  themeSave = themeSave.then(async () => {
+    const ended = await fetch('/quit', {method: 'POST'}).then(
+      response => response.ok,
+      () => true, // 服务已经停止
+    );
+    if (!ended) {
+      showToast('请在终端窗口按 Q 结束放映', {messageOnly: true});
+      return;
+    }
+    // 启动器会关闭它打开的窗口；手动打开的页面还在，要自己关闭。
+    setTimeout(
+      () => showToast('放映已结束，可以关闭这个页面', {messageOnly: true, keepOpen: true}),
+      3000,
+    );
+  });
+}
+
 /* ===== 幻灯片总览 ===== */
 let overviewBuilt = false;
 let focusBeforeOverview = null;
@@ -2608,6 +2664,7 @@ function closeOverview() {
   const modal = byId('overview-modal');
   if (modal.open) {
     modal.close();
+    steppedBackAt = Date.now();
     if (focusBeforeOverview?.isConnected) {
       focusBeforeOverview.focus();
     }
@@ -2718,6 +2775,10 @@ document.querySelector('.deck-viewport').addEventListener('dblclick', () => {
 });
 
 document.addEventListener('fullscreenchange', () => {
+  // 网页全屏时按 Esc，由浏览器退出全屏，网页收不到这个按键。
+  if (!document.fullscreenElement) {
+    steppedBackAt = Date.now();
+  }
   byId('fullscreen').textContent = document.fullscreenElement ? '退出全屏' : '全屏';
   if (role === 'audience') {
     send('fullscreen', {fullscreen: !!document.fullscreenElement});
@@ -2749,6 +2810,20 @@ document.addEventListener('keydown', event => {
     event.preventDefault();
     if (!event.repeat) {
       switchTheme();
+    }
+    return;
+  }
+  if (
+    servedByLauncher &&
+    (event.key === 'q' || event.key === 'Q') &&
+    !event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.target.closest('input,textarea,select,[contenteditable="true"]')
+  ) {
+    event.preventDefault();
+    if (!event.repeat) {
+      quitPresentation('Q');
     }
     return;
   }
@@ -2852,8 +2927,15 @@ document.addEventListener('keydown', event => {
       }
       break;
     case 'Escape':
+      // 按住不放会连续收到 Esc，只算第一次。
+      if (event.repeat) {
+        break;
+      }
       if (role === 'presenter') {
         endPresenting();
+        steppedBackAt = Date.now();
+      } else if (servedByLauncher) {
+        quitPresentation('Esc');
       } else {
         handled = false;
       }
@@ -2866,12 +2948,20 @@ document.addEventListener('keydown', event => {
   }
 });
 
+// 工作台里，鼠标在讲稿上时滚动讲稿，在其余地方翻页。窗口很小、工作台变成一长页时，滚轮用来滚动整页。
+function wheelScrolls(element) {
+  return (
+    !!element.closest('.p-script,select') ||
+    (!canArrangeCards() && presenterConsole.scrollHeight > presenterConsole.clientHeight)
+  );
+}
+
 document.addEventListener(
   'wheel',
   event => {
     if (
       byId('overview-modal').open ||
-      role === 'presenter' ||
+      (role === 'presenter' && wheelScrolls(event.target)) ||
       event.ctrlKey ||
       event.target.closest('.controls,.notices')
     ) {

@@ -56,6 +56,9 @@ jobs:
       - name: Verify switching styles in both presentation windows and saving them
         run: npm run test:theme
 
+      - name: Verify ending a presentation from its windows and turning pages with the wheel
+        run: npm run test:keys
+
       - name: Verify HTTPS automatic audience fullscreen
         run: bash tests/native-displays.sh
 

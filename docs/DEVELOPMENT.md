@@ -37,6 +37,7 @@ python tools/build_release.py   # 生成 dist/：一个 HTML 和一个 CMD
 npm test                        # 不需要浏览器的测试
 npm run test:layout             # 长题目、多章节在每种风格下的排版
 npm run test:theme              # 切换风格（含双屏同步）和保存风格
+npm run test:keys               # 在放映窗口按 Esc、Q 结束放映，工作台里用滚轮翻页
 npm run test:print              # PDF 导出
 npm run test:deck               # 拖入启动器的汇报；test:offline 测试 CMD 损坏后的恢复
 npm run screenshots             # 更新 README 预览图
@@ -74,7 +75,7 @@ CMD 由 `tools/package_local.py` 生成。样式、脚本、图形和工作台�
 | 用启动器放映时另存 | 页面向 `/save-as/<取值>` 发送 POST，由 `Save-PresentationAs` 弹出系统的“另存为”窗口，写出新的 CMD：前面是原样的启动器，后面是正在放映的汇报 |
 | 其他情况另存 | 页面用浏览器的另存为对话框（`showSaveFilePicker`）写入整份 HTML；浏览器不支持时改为下载 |
 
-启动器只接受来源为本机放映地址的请求。双屏放映时只由工作台写入。
+启动器只接受来源为本机放映地址的请求。双屏放映时只由工作台写入。在放映窗口按 `Esc` 或 `Q` 结束放映时，页面向 `/quit` 发送 POST，检查方式相同。
 
 由浏览器另存时要注意两点：
 

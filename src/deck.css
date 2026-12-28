@@ -371,6 +371,13 @@ p {
 .toast.visible {
   margin-left:12px
 }
+/* 与风格无关的提示单独显示，居中 */
+.message-only .theme-switch {
+  display:none
+}
+.message-only .toast {
+  margin-left:0
+}
 #toast-text {
   display:flex;
   align-items:center;

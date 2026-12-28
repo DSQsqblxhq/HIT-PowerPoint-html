@@ -18,6 +18,7 @@
     "test:print": "node tests/print-export.cjs",
     "test:layout": "node tests/layout-fit.cjs",
     "test:theme": "node tests/theme-switch.cjs && node tests/save-style.cjs",
+    "test:keys": "node tests/quit-and-wheel.cjs",
     "test:presenter": "node tests/presenter-multiscreen.cjs",
     "test": "npm run check:html && npm run test:lock && npm run test:structure && npm run test:swap && npm run test:style && npm run test:release"
   },

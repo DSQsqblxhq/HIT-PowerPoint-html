@@ -530,7 +530,7 @@ try {
     Write-Host ''
     Write-Host 'HIT 本地演示已启动（无需联网）。'
     Write-Host $url
-    Write-Host '请保持此窗口打开；结束时按 Q 或 Esc，一并关闭放映窗口和本地服务。'
+    Write-Host '请保持此窗口打开；结束时在放映窗口或此窗口按 Q 或 Esc，一并关闭放映窗口和本地服务。'
     Write-Host '双屏：系统设为扩展 -> 点击演讲 -> 允许本机地址的屏幕管理权限。'
     if ($DeckPath) {
         Write-Host ('正在放映：{0}' -f $DeckPath)
@@ -623,6 +623,10 @@ try {
             }
             if (-not $hostAllowed) {
                 Send-Response $stream 400 'Bad Request' ([byte[]]@()) $headOnly
+            } elseif ($fromDeck -and $posted -and $requestPath -ceq '/quit') {
+                # Q or Esc in a presentation window does the same as in this terminal.
+                Send-Response $stream 204 'No Content' ([byte[]]@()) $false
+                break
             } elseif ($posted) {
                 if (-not $fromDeck -or $requestPath -cnotmatch '^/(theme|save-as)/([a-z][a-z0-9-]{0,31})$') {
                     Send-Response $stream 405 'Method Not Allowed' ([byte[]]@()) $false
