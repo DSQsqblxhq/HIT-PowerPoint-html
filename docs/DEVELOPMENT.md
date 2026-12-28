@@ -100,7 +100,7 @@ README、使用指南和发布说明里的图都在 `docs/screenshots/`。文件
 
 推送到 `main` 只运行测试。下载文件和在线预览都在发布时更新，两者始终是同一版。发布步骤：
 
-1. 修改 `HIT-HTML.html` 中 `<meta name="version">` 和开头注释里的版本号，新建 `docs/RELEASE_v<版本号>.md`，合并到 `main`。发布说明里可以放图，写成 `![说明](screenshots/文件名)`，发布时会自动换成固定在这一版的完整地址。
+1. 修改 `HIT-HTML.html` 中 `<meta name="version">` 和开头注释里的版本号，新建 `docs/RELEASE_v<版本号>.md`，合并到 `main`。发布说明里可以放图，写成 `<img src="screenshots/文件名" width="800" alt="说明">`，发布时会自动换成固定在这一版的完整地址。
 2. 在 GitHub 的 Actions 页面选择 **Publish Release**，点击 **Run workflow**。流程会重新测试，更新截图，把通过测试的下载文件设为最新版本，再更新在线预览。
 
 已经发布的版本不会被覆盖：版本号没有修改时，流程会停止并提示。确实需要替换同一版本的文件时，运行前勾选 `replace`。
