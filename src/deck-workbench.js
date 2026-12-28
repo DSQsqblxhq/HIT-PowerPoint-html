@@ -8,7 +8,8 @@
  *   THEMES              风格的取值和名称
  *   CONFIG、NOTES        章节配置和逐页讲稿
  *   stage、slides        画布和全部页面
- *   pageMarkup          直接打开本地文件时的整页 HTML，用于观众窗口和另存；其他情况为空
+ *   pageMarkup          直接打开本地文件时的整页 HTML，用于观众窗口和另存；其他情况为空。
+ *                       开始时只到本脚本为止，后面的内容在“建立页面”一节补上
  *
  * 同一份页面按 role 充当三种窗口：
  *   deck       普通放映
@@ -451,6 +452,18 @@ function saveDeck() {
     });
 }
 
+// 直接打开的本地文件读不到自己的源文件，另存的内容由 pageMarkup 还原，要与源文件逐字节相同：
+// 浏览器会把 <path/> 写成 <path></path>，这里改回来，注释、脚本和样式里的文字不动。
+// 注释的首尾写成 -{2}，免得 HTML 把这一行当成注释。
+const emptyShapes =
+  /<!-{2}[\s\S]*?-{2}>|<(script|style)\b[\s\S]*?<\/\1>|<(path|use|stop|rect|circle|ellipse|line|polyline|polygon|image|animate\w*|set|fe[A-Z]\w+)\b([^<>]*)><\/\2>/g;
+
+function sourceMarkup() {
+  return pageMarkup
+    .replace(/(<html\b[^>]*?) data-role="[a-z]+"/, '$1')
+    .replace(emptyShapes, (all, textBlock, shape, attributes) => (shape ? `<${shape}${attributes}/>` : all));
+}
+
 // 按当前风格另存，返回要显示的结果。
 async function saveDeckAs() {
   const theme = currentTheme();
@@ -487,9 +500,7 @@ async function saveAsHtml(theme) {
     .replace(new RegExp(`-(?:${styleNames})$`), '');
   const suggestedName = `${deckName || 'HIT-HTML'}-${THEMES[theme]}.html`;
   // 选中已有文件并确认替换后，浏览器会立刻清空它，所以先备好全部内容，再打开对话框。
-  const source = pageMarkup
-    ? new Blob([pageMarkup.replace(/(<html\b[^>]*?) data-role="[a-z]+"/, '$1')])
-    : await (await fetch(location.pathname)).blob();
+  const source = pageMarkup ? new Blob([sourceMarkup()]) : await (await fetch(location.pathname)).blob();
   const page = await withTheme(source, theme);
   if (!window.showSaveFilePicker) {
     downloadPage(page, suggestedName);
@@ -921,6 +932,48 @@ function receive(message) {
 }
 
 /* ===== 建立页面 ===== */
+// 读到本脚本时，后面的内容还没有进入页面。等整页读完，把它们补进 pageMarkup：可能是使用者加的脚本，
+// 通常只有文件末尾的换行。
+if (pageMarkup) {
+  const deckScript = document.currentScript;
+  document.addEventListener('DOMContentLoaded', () => {
+    const rest = document.createRange();
+    rest.setStartAfter(deckScript);
+    rest.setEndAfter(document.body.lastChild);
+    const holder = document.implementation.createHTMLDocument('').body;
+    holder.append(rest.cloneContents());
+    const [, content, lineEnds] = /^([\s\S]*?)(\s*)$/.exec(holder.innerHTML);
+    // 最后 14 个字符是 body 和 html 的结束标签。
+    pageMarkup = pageMarkup.slice(0, -14) + content + pageMarkup.slice(-14) + lineEnds;
+  });
+}
+
+// 文字宽度，以一个汉字为 1，其他字符按 0.55 计。
+const textWidth = text => [...text].reduce((width, char) => width + (char > '\u2e7f' ? 1 : 0.55), 0);
+
+// 封面题目：10 个汉字以内排成一行，用大字号；更长的从 84px 起，超过两行时逐级缩小。
+document.querySelectorAll('.blueprint-cover h1').forEach(title => {
+  const isShort = !title.querySelector('br') && textWidth(title.textContent.trim()) <= 10;
+  title.classList.toggle('is-short', isShort);
+  for (let size = 84; !isShort && size > 48 && title.scrollHeight > title.clientHeight + 1; ) {
+    size -= 2;
+    title.style.fontSize = `${size}px`;
+  }
+});
+
+// 结束语超过 10 个字时整行缩小，与主楼保持距离。
+document.querySelectorAll('.closing-title').forEach(title => {
+  const scale = 1200 / title.offsetWidth;
+  if (scale < 1) {
+    title.style.fontSize = `${Math.floor(120 * scale)}px`;
+  }
+});
+
+// 目录页与章节过渡页共用 template#contents-art 中的底图。
+document.querySelectorAll('.blueprint-contents').forEach(slide => {
+  slide.prepend(byId('contents-art').content.cloneNode(true));
+});
+
 // 恢复上次的讲稿字号和卡片布局。
 if (savedSettings && typeof savedSettings === 'object') {
   if (Number.isFinite(savedSettings.fontSize)) {
@@ -955,15 +1008,11 @@ document.querySelectorAll('[data-chapter-name]').forEach(element => {
   }
 });
 
-// 目录：字号取决于章节数量和最长的章节名，汉字按 1、其他字符按 0.55 计宽；章节名里的空格优先折行。
+// 目录：字号取决于章节数量和最长的章节名；章节名里的空格优先折行。
 document.querySelectorAll('.contents-list').forEach(list => {
   const page = list.closest('.slide');
   const total = CONFIG.sections.length;
-  const longest = Math.max(
-    ...CONFIG.sections.map(chapter =>
-      [...chapter.title].reduce((width, char) => width + (char > '\u2e7f' ? 1 : 0.55), 0),
-    ),
-  );
+  const longest = Math.max(...CONFIG.sections.map(chapter => textWidth(chapter.title)));
   const size = Math.max(total > 5 ? 48 : 56, Math.min(80, Math.floor((1680 / total - 56) / longest)));
   CONFIG.sections.forEach((chapter, chapterIndex) => {
     const item = document.createElement('a');
@@ -2883,6 +2932,63 @@ document.addEventListener('pointermove', event => {
     showControls();
   }
 });
+
+/* ===== 核对样式 ===== */
+// 在线页面在重新显示或翻页时核对样式，免得一直用着浏览器缓存里的旧样式。
+let checkingStyles = false;
+let stylesCheckedAt = 0;
+// 带上次响应的校验值去问，内容没变时服务器只回 304，翻页不会反复下载整份 HTML。
+let validators = {};
+
+async function refreshStyles() {
+  if (document.hidden || checkingStyles || Date.now() - stylesCheckedAt < 1000) {
+    return;
+  }
+  checkingStyles = true;
+  stylesCheckedAt = Date.now();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
+  try {
+    const url = new URL(location.href);
+    url.hash = '';
+    url.searchParams.set('hit-style-check', String(stylesCheckedAt));
+    const response = await fetch(url.href, {cache: 'no-store', signal: controller.signal, headers: validators});
+    const etag = response.headers.get('etag');
+    const modified = response.headers.get('last-modified');
+    if (etag) {
+      validators = {'If-None-Match': etag};
+    } else if (modified) {
+      validators = {'If-Modified-Since': modified};
+    }
+    if (!response.ok) {
+      return;
+    }
+    const fresh = new DOMParser().parseFromString(await response.text(), 'text/html');
+    const pairs = [...document.querySelectorAll('style[data-hit-style]')].map(style => [
+      style,
+      fresh.querySelector(`style[data-hit-style="${style.dataset.hitStyle}"]`),
+    ]);
+    if (pairs.length !== 2 || pairs.some(([, next]) => !next)) {
+      return;
+    }
+    for (const [style, next] of pairs) {
+      if (style.textContent !== next.textContent) {
+        style.textContent = next.textContent;
+      }
+    }
+  } catch {
+  } finally {
+    clearTimeout(timeout);
+    checkingStyles = false;
+  }
+}
+
+if (/^https?:$/.test(location.protocol)) {
+  for (const event of ['pageshow', 'focus', 'hashchange', 'hit-slidechange']) {
+    window.addEventListener(event, refreshStyles);
+  }
+  document.addEventListener('visibilitychange', refreshStyles);
+}
 
 /* ===== 窗口事件与启动 ===== */
 window.addEventListener('hashchange', () => goTo(pageFromHash(), false));

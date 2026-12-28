@@ -42,7 +42,7 @@ v1.4.0 起，三种风格的封面、目录和结束页参考了 [清华大学 2
 - 该许可的版权署名：Copyright (c) 2025 Zara Zhang。
 - 核实的许可文件 Git blob SHA：`746da6896f2da755b5b54987b4f29a7eea1320b5`。
 
-该示例目录拥有独立 MIT 许可，不能仅根据 Open Design 仓库根目录的 Apache-2.0 许可判断示例的许可。为保留参考实现的署名和许可信息，本仓库附上 [MIT 原文](../licenses/open-design-fs-notebook-tabs-MIT.txt)，并在 HTML 注释中保留相同许可。
+该示例目录拥有独立 MIT 许可，不能仅根据 Open Design 仓库根目录的 Apache-2.0 许可判断示例的许可。为保留参考实现的署名和许可信息，本仓库附上 [MIT 原文](../licenses/open-design-fs-notebook-tabs-MIT.txt)，并在 HTML 开头的注释中列出版权署名；许可条款与本项目的 MIT 许可相同，合用一份正文。
 
 这里引用的 MIT 许可仅对应相关上游参考内容。本仓库自己的代码另有许可，见 [第 6 节](#6-许可范围与补充方式)；PPT 版式、字体和学校标识不在 MIT 许可的范围内。
 
@@ -57,7 +57,7 @@ v1.4.0 起，三种风格的封面、目录和结束页参考了 [清华大学 2
 - 许可中的版权署名：Copyright (c) 2026 lewis <sudolewis@gmail.com>。
 - 核实的许可文件 Git blob SHA：`6c44d346dc52cedc04c104a6ff10dd5ae021d5f8`。
 
-本项目在保留 HIT 视觉风格和原有幻灯片画布的基础上适配上述交互，并调整预览方式、屏幕权限流程、观众控制栏、总览及会话同步。本仓库附上 [MIT 许可原文](../licenses/html-ppt-skill-MIT.txt)，并在单文件 HTML 注释中保留作者署名、参考链接与许可原文。
+本项目在保留 HIT 视觉风格和原有幻灯片画布的基础上适配上述交互，并调整预览方式、屏幕权限流程、观众控制栏、总览及会话同步。本仓库附上 [MIT 许可原文](../licenses/html-ppt-skill-MIT.txt)，并在 HTML 开头的注释中保留版权署名与参考链接，许可条款同样合用一份正文。
 
 ## 5. 内嵌字形与学校相关图形
 

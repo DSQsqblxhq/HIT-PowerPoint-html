@@ -3,7 +3,7 @@
 //   from the CMD   every switch is posted to the launcher, and Ctrl+S asks it to save a new CMD
 //                  (tests/launcher-deck.cjs and tests/local-launcher.cjs cover that side)
 //   elsewhere      Ctrl+S, or a click on the message, saves the deck in the current style as HTML,
-//                  as a new file or over an old one
+//                  as a new file or over an old one; nothing but the name of the style may change
 // Headless browsers have no file dialog, so the picker is replaced here by one that behaves like the
 // real one: it empties an existing file before the page gets to write.
 const assert = require('node:assert/strict');
@@ -17,6 +17,12 @@ const deck = fs.readFileSync(path.join(__dirname, '..', 'HIT-HTML.html'));
 const inStyle = (style, source = deck) => {
   const from = Buffer.from('data-cover="tech"'), at = source.indexOf(from);
   return Buffer.concat([source.subarray(0, at), Buffer.from(`data-cover="${style}"`), source.subarray(at + from.length)]);
+};
+// Byte for byte, with a readable message: where the two files part.
+const assertSame = (actual, expected, message = 'the saved file must differ from the original in the style alone') => {
+  if (actual.equals(expected)) return;
+  const at = expected.findIndex((byte, index) => byte !== actual[index]), around = bytes => JSON.stringify(bytes.subarray(Math.max(0, at - 60), at + 60).toString('utf8'));
+  assert.fail(`${message}: ${actual.length} bytes instead of ${expected.length}, first difference at ${at}\n  expected ${around(expected)}\n  got      ${around(actual)}`);
 };
 const theme = page => page.evaluate(() => document.documentElement.dataset.cover);
 const note = page => page.locator('#toast').evaluate(toast => toast.classList.contains('visible') ? toast.textContent : null);
@@ -56,9 +62,16 @@ const speaks = async (page, text) => assert.equal(await page.locator('#announcem
     // --- opened directly --------------------------------------------------------------------
     {
       const file = path.join(folder, '毕业 答辩 100%.html');
-      // A long title is shrunk on screen; that must not be written into the saved file.
+      // A long title is shrunk on screen; that must not be written into the saved file. Neither may
+      // the browser's own spelling of a drawing, nor may a script added after the deck's get lost.
+      const chart = '<svg viewBox="0 0 40 20" role="img" aria-label="柱状图"><g fill="#02429b"><rect x="1" y="4" width="6" height="16"/>'
+        + '<circle cx="20" cy="9" r="3"/></g><line x1="0" y1="20" x2="40" y2="20" stroke="#000"/><text x="2" y="3">n &lt; 5 &amp; p</text></svg>';
+      const ownScript = '\n<script>\n// <path d="M0 0"></path> in a script is left alone\nconst e = \'<rect width="1"></rect>\';\n'
+        + 'document.querySelector(".blank-body").dataset.own = e;\n</script>\n<!-- <use href="#a"></use> -->';
       const source = Buffer.from(deck.toString('utf8').replaceAll('在此填写汇报题目', '基于深度学习的寒区桥梁结构健康监测与损伤识别方法研究及其工程应用验证')
-        .replace(/(class="closing-title[^"]*"[^>]*>)[^<]*/, '$1恳请各位老师同学批评指正'));
+        .replace(/(class="closing-title[^"]*"[^>]*>)[^<]*/, '$1恳请各位老师同学批评指正')
+        .replace('正文内容区域', `图 1 对比结果<br>${chart}`)
+        .replace(/(?=<\/body><\/html>\s*$)/, () => ownScript));
       fs.writeFileSync(file, source);
       const context = await newContext();
       const target = {file: '', suggested: ''};
@@ -102,19 +115,8 @@ const speaks = async (page, text) => assert.equal(await page.locator('#announcem
       assert.deepEqual(fs.readFileSync(file), source, 'the original must stay as it was');
       assert.equal(await page.evaluate(() => location.hash), '#/2', 'saving must not turn the page');
       assert.equal(await page.evaluate(() => document.documentElement.dataset.role), 'deck', 'Ctrl+S must not start the presentation');
-      const saved = fs.readFileSync(copy, 'utf8');
-      assert.match(saved, /^<!doctype html><html lang="zh-CN" data-cover="light"><head>/);
-      const difference = await page.evaluate(([before, after]) => {
-        // Only the line break after the last script gets lost.
-        const parse = text => new DOMParser().parseFromString(text, 'text/html').documentElement.outerHTML.replace(/\s+(?=<\/body>)/, '');
-        const [a, b] = [parse(before), parse(after)];
-        const at = [...a].findIndex((char, index) => char !== b[index]);
-        return a === b ? '' : `${a.slice(at - 40, at + 80)} | ${b.slice(at - 40, at + 80)}`;
-      }, [inStyle('light', source).toString('utf8'), saved]);
-      assert.equal(difference, '', 'the new file must be the same deck in another style');
-      for (const block of [/const CONFIG=[^\n]*/, /const NOTES=\[[\s\S]*?\n\];/]) {
-        assert.equal(block.exec(saved)[0], block.exec(source.toString('utf8'))[0], 'the editable parts must stay editable');
-      }
+      const saved = fs.readFileSync(copy);
+      assertSame(saved, inStyle('light', source), 'the new file must be the same deck in another style');
       assert.equal(await elsewhere(saved), 'light', 'the saved file must open in the same style on another computer');
 
       // --- over the original, which the dialog empties first ---
@@ -122,13 +124,13 @@ const speaks = async (page, text) => assert.equal(await page.locator('#announcem
       await page.keyboard.press('t');
       await page.locator('#toast button').click();
       await says(page, `已另存为 ${path.basename(file)}`);
-      assert.equal(fs.readFileSync(file, 'utf8'), saved.replace('data-cover="light"', 'data-cover="red"'));
+      assertSame(fs.readFileSync(file), inStyle('red', source));
 
       // --- the drive refuses: the emptied file is not the last copy ---
       await page.evaluate(() => {window.refuseWriting = true;});
       const rescued = page.waitForEvent('download');
       await page.keyboard.press('Control+s');
-      assert.equal(fs.readFileSync(await (await rescued).path(), 'utf8'), saved.replace('data-cover="light"', 'data-cover="red"'));
+      assertSame(fs.readFileSync(await (await rescued).path()), inStyle('red', source));
       await says(page, '没能写入，已改为下载 毕业 答辩 100%-红色版.html');
 
       // --- saving a saved file again, from the workbench, changes nothing but the style ---
@@ -136,13 +138,14 @@ const speaks = async (page, text) => assert.equal(await page.locator('#announcem
       const popup = context.waitForEvent('page');
       await again.keyboard.press('s');
       await (await popup).waitForLoadState();
+      await (await popup).waitForFunction(() => document.querySelector('.blank-body').dataset.own, null, {timeout: 5000});
       await again.waitForFunction(() => document.documentElement.dataset.role === 'presenter');
       target.file = path.join(folder, 'third.html');
       await again.keyboard.press('t');
       await again.keyboard.press('Control+s');
       await says(again, '已另存为 third.html');
       assert.equal(target.suggested, '毕业 答辩 100%-红色版.html', 'the old style must not stay in the name');
-      assert.equal(fs.readFileSync(target.file, 'utf8'), saved.replace('data-cover="light"', 'data-cover="red"'));
+      assertSame(fs.readFileSync(target.file), inStyle('red', source));
       await context.close();
     }
 
@@ -158,7 +161,7 @@ const speaks = async (page, text) => assert.equal(await page.locator('#announcem
       await page.setViewportSize({width: 760, height: 480});
       const download = page.waitForEvent('download');
       await page.keyboard.press('Control+s');
-      assert.match(fs.readFileSync(await (await download).path(), 'utf8'), /^<!doctype html><html lang="zh-CN" data-cover="tech"><head>/);
+      assertSame(fs.readFileSync(await (await download).path()), deck);
       await says(page, `已下载 ${path.basename(file, '.html')}-科技版.html`);
       const box = await page.locator('#toast').boundingBox();
       assert.ok(box.x >= 0 && box.x + box.width <= 760, `the hint must stay on screen, not ${JSON.stringify(box)}`);

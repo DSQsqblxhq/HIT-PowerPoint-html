@@ -1,5 +1,5 @@
-// Print a minified copy of a script: comments and whitespace go, names become short, the logic
-// stays exactly as written. Called by tools/build_html.py; needs `npm ci`.
+// Print a minified copy of a script: comments and whitespace go, names become short, statements are
+// written in their shortest form. Called by tools/build_html.py; needs `npm ci`.
 const fs = require('node:fs');
 
 let minify;
@@ -11,9 +11,16 @@ try {
 }
 
 const source = fs.readFileSync(process.argv[2], 'utf8').replaceAll('\r\n', '\n');
-// Nothing else on the page uses the script's own names, so the top-level ones are shortened too.
-minify(source, {ecma: 2022, compress: false, mangle: {toplevel: true}, format: {comments: false}}).then(
-  ({code}) => process.stdout.write(code),
+const options = {
+  ecma: 2022,
+  // Nothing else on the page uses the script's own names, so the top-level ones are shortened too.
+  toplevel: true,
+  compress: {passes: 2},
+  format: {comments: false},
+};
+minify(source, options).then(
+  // The braces keep these short names away from any other script on the page.
+  ({code}) => process.stdout.write(`{${code}}`),
   error => {
     console.error(`${process.argv[2]}:${error.line}:${error.col}: ${error.message}`);
     process.exitCode = 1;

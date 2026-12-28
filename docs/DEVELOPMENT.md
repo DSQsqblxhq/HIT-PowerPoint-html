@@ -43,13 +43,24 @@ npm run screenshots             # 更新 README 预览图
 ```
 
 - 需要浏览器的测试默认使用 Playwright 的 Chromium；设置 `HIT_CHROME_CHANNEL=chrome` 可改用已安装的 Chrome。启动器测试需要 PowerShell。
-- 单独测试某个函数时，用 `tests/source-functions.cjs` 按名称从 `src/deck-workbench.js` 取出；HTML 里的名称是缩短过的。
+- 单独测试某个函数时，用 `tests/source-functions.cjs` 按名称或小节标题从 `src/deck-workbench.js` 取出；HTML 里的名称是缩短过的。
 - `package-lock.json` 必须用公共 registry 生成：`npm install --package-lock-only --registry=https://registry.npmjs.org`。
+
+## 控制文件大小
+
+HTML 约 160 KB，CMD 约 105 KB。修改时注意下面几点，文件就不会慢慢变大：
+
+- 校徽、校名和底图只在 `HIT-HTML.html` 的 `#hit-artwork` 里存一份，页面用 `<use href="#…">` 引用。
+- 等宽的竖条用描边画（`stroke-width` 是条宽），不要每条写一个矩形。
+- 校徽和校名的坐标放大成整数，由外层的 `transform` 缩回原来的大小，轮廓与原图完全一致。
+- 注释写在 `src/`，不会进入 HTML。
+
+CMD 由 `tools/package_local.py` 生成。样式、脚本、图形和工作台压缩成一段，放在文件最后一行，原来的位置用 `<!--HIT-1-->` 这样的编号注释代替；页面文字、`CONFIG` 和 `NOTES` 保持原样。启动器把拖入的 HTML 另存为 CMD 时，也按这个格式写入，两边使用的表达式必须一致，构建时会检查。
 
 ## 增加一种风格
 
 1. 在 `src/deck.css` 中参照 `:root[data-cover=light]` 增加一组变量。浅色版就是只换颜色的例子，不需要新底图。
-2. 需要新底图时，参照红色版，在 `HIT-HTML.html` 的封面、`<template id="contents-art">` 和结束页各加一个 `<svg class="blueprint-art art-名称">`，并在 `src/deck.css` 中控制显示。
+2. 需要新底图时，参照红色版，把图形加到 `HIT-HTML.html` 的 `#hit-artwork`，在封面、`<template id="contents-art">` 和结束页各加一个引用它的 `<svg class="blueprint-art art-名称">`，并在 `src/deck.css` 中控制显示。
 3. 把取值和中文名称加到 `HIT-HTML.html` 第一段脚本的 `THEMES`（按 `T` 时按这里的顺序切换），并加到 `tests/layout-fit.cjs`。取值以小写字母开头，只用小写字母、数字和连字符。
 4. 在 README 的风格表中加上预览图和在线预览链接，`npm test` 会检查。
 
@@ -69,6 +80,7 @@ npm run screenshots             # 更新 README 预览图
 
 - 用户确认替换后，浏览器会立刻清空原文件，所以全部内容必须在打开对话框之前备好，写入失败时改为下载。
 - 直接打开的 HTML 读不到自己的源文件，内容来自 `HIT-HTML.html` 最后一段脚本开头的 `pageMarkup`。在它之前运行的脚本不能修改页面，否则改动会写进新文件。
+- 另存的文件除风格外要与原文件逐字节相同。浏览器会改写一部分写法，`sourceMarkup` 负责改回来；模板里的 `hidden` 和 `disabled` 要写成 `hidden=""`、`disabled=""`。写法不一致时，`tests/save-style.cjs` 会指出位置。
 
 测试见 `tests/theme-switch.cjs`、`tests/save-style.cjs`（页面）和 `tests/launcher-deck.cjs`、`tests/local-launcher.cjs`（启动器）。保存窗口无法自动测试：页面测试用替身代替，启动器测试用环境变量 `HIT_PRESENTATION_SAVE_FOLDER` 指定保存的文件夹。改动这一部分后，在 Windows 上用 Chrome 或 Edge 手动另存、覆盖各一次。
 

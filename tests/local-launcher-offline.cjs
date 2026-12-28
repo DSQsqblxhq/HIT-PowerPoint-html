@@ -98,23 +98,23 @@ function request(port, requestPath, method = 'GET') {
     assert.match(lostRegion.body.toString('utf8'), /页面读取失败/);
     assert.equal(exited, false, 'the launcher must keep running after a read failure');
 
-    // 5. A payload that is no longer gzip is reported instead of ending the presentation.
-    const brokenPayload = original.toString('utf8')
-      .replace(/(<!--HIT-GZIP:)[A-Za-z0-9+/=]+(-->)/, '$1AAAA$2');
-    assert.notEqual(brokenPayload, original.toString('utf8'), 'expected to corrupt one marker');
-    fs.writeFileSync(cmd, brokenPayload);
-    const badGzip = await request(port, '/HIT-HTML.html');
-    assert.equal(badGzip.status, 500, 'an undecodable marker must answer 500');
-    assert.equal(exited, false);
-
-    // 5b. A marker broken by a stray character is caught instead of rendering half a deck.
-    const strayChar = original.toString('utf8')
-      .replace(/(<!--HIT-GZIP:)([A-Za-z0-9+/=]{8})/, '$1$2!');
-    assert.notEqual(strayChar, original.toString('utf8'), 'expected to insert a stray character');
-    fs.writeFileSync(cmd, strayChar);
-    const stray = await request(port, '/HIT-HTML.html');
-    assert.equal(stray.status, 500, 'a half-valid marker must not be served as a comment');
-    assert.equal(exited, false);
+    // 5. Damage to the packed last line, or to a comment that stands in for one of its parts, is
+    // reported instead of rendering half a deck or ending the presentation.
+    for (const [damage, pattern, replacement] of [
+      ['a payload that is no longer gzip', /(<!--HIT-GZIP:)[A-Za-z0-9+/=]+(-->)/, '$1AAAA$2'],
+      ['a stray character in the payload', /(<!--HIT-GZIP:)([A-Za-z0-9+/=]{8})/, '$1$2!'],
+      ['a file cut off in the payload', /(<!--HIT-GZIP:[A-Za-z0-9+/=]{4000})[\s\S]*$/, '$1'],
+      ['a missing last line', /<!--HIT-GZIP:[\s\S]*$/, ''],
+      ['a comment with a wrong number', '<!--HIT-2-->', '<!--HIT-99-->'],
+    ]) {
+      const damaged = original.toString('utf8').replace(pattern, replacement);
+      assert.notEqual(damaged, original.toString('utf8'), `expected ${damage}`);
+      fs.writeFileSync(cmd, damaged);
+      const answer = await request(port, '/HIT-HTML.html');
+      assert.equal(answer.status, 500, `${damage} must answer 500`);
+      assert.match(answer.body.toString('utf8'), /内嵌资源标记不完整或已损坏/);
+      assert.equal(exited, false, `${damage} must not end the presentation`);
+    }
 
     // 6. Fixing the file restores service without a restart.
     fs.writeFileSync(cmd, original);

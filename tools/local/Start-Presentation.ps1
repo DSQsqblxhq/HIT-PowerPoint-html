@@ -166,6 +166,34 @@ public static class HitLaunchWindow {
     $launchBounds = [HitLaunchWindow]::Capture([long[]]$sourceWindows)
     $launchSource = [HitLaunchWindow]::SourceWindow
 }
+# tools/package_local.py packs the built-in deck: its styles, scripts, drawings and presenter tools
+# are one gzip block on the last line, and a numbered comment stands in for each of them.
+$placeholder = '<!--HIT-(\d+)-->'
+$packedAssets = '\r?\n<!--HIT-GZIP:([A-Za-z0-9+/=]+)-->\s*\z'
+function Expand-Deck([string]$Deck) {
+    $packed = [regex]::Match($Deck, $packedAssets)
+    if ($packed.Success) {
+        $parts = @()
+        $gzip = $null
+        try {
+            $gzip = [System.IO.Compression.GZipStream]::new([System.IO.MemoryStream]::new([Convert]::FromBase64String($packed.Groups[1].Value)), [System.IO.Compression.CompressionMode]::Decompress)
+            $parts = [System.IO.StreamReader]::new($gzip, [System.Text.Encoding]::UTF8).ReadToEnd().Split([char]0)
+        } catch {
+            # Damaged: the comments then stay in the page, which is reported below.
+        } finally { if ($gzip) { $gzip.Dispose() } }
+        $Deck = [regex]::Replace($Deck.Substring(0, $packed.Index), $placeholder, [System.Text.RegularExpressions.MatchEvaluator]{
+            param($comment)
+            $number = [int]$comment.Groups[1].Value
+            if ($number -ge 1 -and $number -le $parts.Count) { $parts[$number - 1] } else { $comment.Value }
+        })
+    }
+    if ($Deck -match '<!--HIT-(\d|GZIP:)') {
+        # An edited comment (stray character, truncated payload) would otherwise silently lose the
+        # styles/scripts it stands for.
+        throw '内嵌资源标记不完整或已损坏，请恢复未被改动的 CMD，或重新下载完整的 HIT-HTML-local.cmd。'
+    }
+    return $Deck
+}
 function Read-Presentation {
     if ($DeckPath) {
         # Rethrow as plain text: the request loop reads an IOException as a closed connection.
@@ -175,23 +203,7 @@ function Read-Presentation {
     $source = [System.IO.File]::ReadAllText($SelfPath, [System.Text.Encoding]::UTF8)
     $match = [regex]::Match($source, '(?s)\r?\n<!-- === HIT HTML START === -->\r?\n(.*)\z')
     if (-not $match.Success) { throw '未找到内嵌 HTML，请重新下载完整的 HIT-HTML-local.cmd。' }
-    $html = [regex]::Replace($match.Groups[1].Value, '<!--HIT-GZIP:([A-Za-z0-9+/=]+)-->', [System.Text.RegularExpressions.MatchEvaluator]{
-        param($asset)
-        $assetStream = [System.IO.MemoryStream]::new([Convert]::FromBase64String($asset.Groups[1].Value), $false)
-        $assetGzip = [System.IO.Compression.GZipStream]::new($assetStream, [System.IO.Compression.CompressionMode]::Decompress)
-        $assetReader = [System.IO.StreamReader]::new($assetGzip, [System.Text.Encoding]::UTF8)
-        try { $assetReader.ReadToEnd() } finally {
-            $assetReader.Dispose()
-            $assetGzip.Dispose()
-            $assetStream.Dispose()
-        }
-    })
-    if ($html.Contains('<!--HIT-GZIP:')) {
-        # An edited marker (stray character, truncated payload) would otherwise render as a
-        # comment and silently lose the styles/scripts it stands for.
-        throw '内嵌资源标记不完整或已损坏，请恢复未被改动的 CMD，或重新下载完整的 HIT-HTML-local.cmd。'
-    }
-    return ,([System.Text.Encoding]::UTF8.GetBytes($html))
+    return ,([System.Text.Encoding]::UTF8.GetBytes((Expand-Deck $match.Groups[1].Value)))
 }
 # Latin-1 maps every byte to one character: files can be edited as text while all other bytes are
 # written back unchanged.
@@ -203,6 +215,31 @@ function Split-Launcher {
     if (-not $marker.Success) { throw '未找到内嵌 HTML，请重新下载完整的 HIT-HTML-local.cmd。' }
     $end = $marker.Index + $marker.Length
     return $text.Substring(0, $end), $text.Substring($end)
+}
+function Compress-Deck([string]$Deck) {
+    # Pack a dropped HTML the way tools/package_local.py packs the built-in deck. Slides, CONFIG and
+    # NOTES stay as text. The parts are joined by a NUL character, which no real page contains.
+    if ($Deck.IndexOf([char]0) -ge 0) { return $Deck }
+    $parts = [System.Collections.Generic.List[string]]::new()
+    $putAside = {
+        param([string]$Text)
+        if ($Text.Length -lt 100) { return $Text }
+        $parts.Add($Text)
+        return '<!--HIT-{0}-->' -f $parts.Count
+    }
+    $page = [regex]::Replace($Deck, '<style\b[^>]*>[\s\S]*?</style>|<div class="controls"[\s\S]*?(?=<script>)|<svg\b[^>]*>[\s\S]*?</svg>|<script\b[^>]*>[\s\S]*?</script>', [System.Text.RegularExpressions.MatchEvaluator]{
+        param($match)
+        $text = $match.Value
+        if (-not $text.Contains('const CONFIG=') -or -not $text.Contains('const NOTES=')) { return & $putAside $text }
+        $pieces = [regex]::Split($text, '(/\*(?:(?!\*/)[\s\S])*\*/\r?\nconst CONFIG=.*?;\r?\n|/\*(?:(?!\*/)[\s\S])*\*/\r?\nconst NOTES=\[[\s\S]*?\r?\n\];)')
+        if ($pieces.Length -ne 5) { return $text }
+        return (& $putAside $pieces[0]) + $pieces[1] + (& $putAside $pieces[2]) + $pieces[3] + (& $putAside $pieces[4])
+    })
+    $buffer = [System.IO.MemoryStream]::new()
+    $gzip = [System.IO.Compression.GZipStream]::new($buffer, [System.IO.Compression.CompressionLevel]::Optimal)
+    $bytes = $latin1.GetBytes($parts -join [char]0)
+    try { $gzip.Write($bytes, 0, $bytes.Length) } finally { $gzip.Dispose() }
+    return $page + "`n<!--HIT-GZIP:" + [Convert]::ToBase64String($buffer.ToArray()) + "-->`n"
 }
 function Set-DeckStyle([string]$Deck, [string]$Style) {
     $match = [regex]::Match($Deck, '(?i)<html\b[^>]*?\bdata-cover=["'']?([\w-]+)')
@@ -275,7 +312,7 @@ function Save-PresentationAs([string]$Style, [string]$Query) {
     # A new CMD that presents this deck by double click. A dropped HTML takes the place of the
     # built-in deck, so one file is enough on another computer.
     $launcher, $deck = Split-Launcher
-    if ($DeckPath) { $deck = $latin1.GetString([System.IO.File]::ReadAllBytes($DeckPath)) }
+    if ($DeckPath) { $deck = Compress-Deck ($latin1.GetString([System.IO.File]::ReadAllBytes($DeckPath))) }
     $text = $launcher + (Set-DeckStyle $deck $Style)
     # The page sends the names of the styles, the current one first: 汇报-科技版 becomes 汇报-红色版.
     $names = @([Uri]::UnescapeDataString($Query).Split(',') | Where-Object { $_ })
@@ -453,7 +490,7 @@ function New-PresentationErrorPage([string]$Reason) {
     $hint = if ($DeckPath) {
         '请确认拖入的 HTML 没有被移动或改名，也没有被其他程序占用。'
     } else {
-        '文件末尾的 HTML 区域可能保存不完整：请确认 <!--HIT-GZIP:...--> 注释与启动代码未被改动，并按 UTF-8 重新保存。'
+        '文件末尾的 HTML 区域可能保存不完整：请确认 <!--HIT-1--> 这样的注释、最后一行和启动代码未被改动，并按 UTF-8 重新保存。'
     }
     $body = @"
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>HIT 本地演示：页面读取失败</title>

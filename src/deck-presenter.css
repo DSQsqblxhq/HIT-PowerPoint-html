@@ -283,9 +283,6 @@ button.p-preview:hover:not(:disabled) {
   transition:none!important;
   transform:none!important
 }
-.p-preview-stage .blueprint-spin-ccw,.p-preview-stage .blueprint-spin-cw {
-  animation:none
-}
 .p-end {
   color:#718092;
   letter-spacing:1px;

@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
+const zlib = require('node:zlib');
 
 const root = path.resolve(__dirname, '..');
 const windows = process.platform === 'win32';
@@ -23,6 +24,13 @@ const get = (url, options = {}) => new Promise((resolve, reject) => {
   request.on('error', reject);
   request.end();
 });
+// The deck inside a CMD, put together the way the launcher does it. Latin-1 keeps every byte.
+const deckIn = bytes => {
+  const [, text] = bytes.toString('latin1').split(/\r?\n<!-- === HIT HTML START === -->\r?\n/);
+  const [, page, packed] = /^([\s\S]*)\r?\n<!--HIT-GZIP:([A-Za-z0-9+/=]+)-->\s*$/.exec(text);
+  const parts = zlib.gunzipSync(Buffer.from(packed, 'base64')).toString('latin1').split('\0');
+  return {page: Buffer.from(page, 'latin1').toString('utf8'), whole: Buffer.from(page.replace(/<!--HIT-(\d+)-->/g, (_, number) => parts[number - 1]), 'latin1')};
+};
 const run = (command, args, options) => {
   const child = spawn(command, args, options);
   const state = {child, logs: '', code: null};
@@ -132,7 +140,11 @@ const run = (command, args, options) => {
     const newFile = path.join(saveFolder, newName);
     const bytes = fs.readFileSync(newFile);
     assert.deepEqual(launcherPart(bytes), launcherPart(fs.readFileSync(launcher)), 'the new CMD needs the same launcher');
-    assert.deepEqual(bytes.subarray(-styled('light').length), styled('light'), 'the new CMD must end with the dropped deck');
+    const {page: text, whole} = deckIn(bytes);
+    assert.ok(whole.equals(styled('light')), 'the new CMD must hold the dropped deck, byte for byte');
+    // It is packed like the CMD of a release, and what people edit stays readable.
+    assert.ok(bytes.length < fs.statSync(launcher).size * 1.05, `the new CMD is too large: ${bytes.length} bytes`);
+    for (const editable of ['在此填写汇报题目', 'const CONFIG={', 'const NOTES=[', '【开场】各位老师好']) assert.ok(text.includes(editable), `${editable} must stay readable`);
     assert.deepEqual(fs.readFileSync(deck), styled('red'), 'saving as must not touch the HTML');
     // Saving over an existing file replaces all of it.
     fs.writeFileSync(newFile, 'x'.repeat(bytes.length * 2));

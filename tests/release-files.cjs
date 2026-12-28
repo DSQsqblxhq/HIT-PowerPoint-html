@@ -20,6 +20,13 @@ assert.deepEqual(fs.readdirSync(dist).filter((name) => name.startsWith('HIT-HTML
 const deck = read('HIT-HTML.html');
 assert.equal(read('dist', 'HIT-HTML.html'), deck, 'dist/HIT-HTML.html must be the committed deck');
 
+// Growth is easy to miss: docs/DEVELOPMENT.md explains what keeps the files small. Raise a limit
+// only for something worth its size.
+for (const [name, limit] of [['HIT-HTML.html', 170], ['HIT-HTML-local.cmd', 112]]) {
+  const size = fs.statSync(path.join(dist, name)).size / 1024;
+  assert.ok(size < limit, `${name} has grown to ${size.toFixed(1)} KB, the limit is ${limit} KB`);
+}
+
 // --- styles -----------------------------------------------------------------------------
 const themes = /const THEMES=\{([^}]*)\}/.exec(deck);
 assert.ok(themes, 'the first script of HIT-HTML.html must list the styles in THEMES');

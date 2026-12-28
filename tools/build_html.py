@@ -61,8 +61,9 @@ CSS_TOKEN_RE = re.compile(
     r'|(?P<other>.)',
     re.S,
 )
-# Whitespace next to these characters is never significant in CSS values.
-CSS_DROP_BEFORE = set('{};,:)>~!')
+# Whitespace next to these characters is never significant. A space before a colon is: `a :hover`
+# means something inside a link, `a:hover` the link itself.
+CSS_DROP_BEFORE = set('{};,)>~!')
 CSS_DROP_AFTER = set('{};,:(>~!')
 
 
