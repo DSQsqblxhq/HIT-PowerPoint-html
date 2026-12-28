@@ -353,6 +353,14 @@ p {
   color:#172c44;
   font-weight:700
 }
+/* 是否已存进文件；预留宽度，文字出现时提示框不会跳动 */
+.theme-switch small {
+  min-width:166px;
+  padding:6px 10px;
+  font-size:inherit;
+  text-align:center;
+  white-space:nowrap
+}
 @media print {
   .theme-switch {
     display:none!important

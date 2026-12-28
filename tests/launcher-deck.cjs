@@ -1,5 +1,6 @@
 // Verifies that one launcher presents any deck dropped on it: the file itself is served, edits
-// show on refresh, a missing file is reported without ending the talk, and only HTML is accepted.
+// show on refresh, the style chosen with T is saved into it and nothing else is, a missing file is
+// reported without ending the talk, and only HTML is accepted.
 const assert = require('node:assert/strict');
 const {spawn} = require('node:child_process');
 const fs = require('node:fs');
@@ -11,14 +12,15 @@ const root = path.resolve(__dirname, '..');
 const windows = process.platform === 'win32';
 const powershell = process.env.HIT_POWERSHELL_EXECUTABLE || (windows ? 'powershell.exe' : 'pwsh');
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-const get = url => new Promise((resolve, reject) => {
-  const request = http.get(url, response => {
+const get = (url, options = {}) => new Promise((resolve, reject) => {
+  const request = http.request(url, options, response => {
     const chunks = [];
     response.on('data', chunk => chunks.push(chunk));
     response.on('end', () => resolve({status: response.statusCode, body: Buffer.concat(chunks)}));
   });
   request.setTimeout(6000, () => request.destroy(new Error('HTTP timeout')));
   request.on('error', reject);
+  request.end();
 });
 const run = (command, args, options) => {
   const child = spawn(command, args, options);
@@ -59,6 +61,49 @@ const run = (command, args, options) => {
     fs.writeFileSync(deck, page('修改后的汇报'));
     assert.deepEqual(await get(url), {status: 200, body: page('修改后的汇报')});
 
+    // --- the style chosen with T is saved into the dropped file --------------------------
+    const origin = new URL(url).origin;
+    const save = (style, headers = {Origin: origin}) => get(new URL(`/theme/${style}`, url), {method: 'POST', headers}).then(({status}) => status);
+    // A byte order mark, Windows line endings and a byte that is not UTF-8 must all survive.
+    const styled = style => Buffer.concat([Buffer.from([0xEF, 0xBB, 0xBF]),
+      Buffer.from(template.replace('data-cover="tech"', `data-cover="${style}"`).replace(/\r?\n/g, '\r\n')), Buffer.from([0xFF])]);
+    fs.writeFileSync(deck, styled('tech'));
+    for (const style of ['light', 'red', 'red', 'tech', 'light']) {
+      assert.equal(await save(style), 204, `saving ${style} must succeed: ${server.logs}`);
+      assert.deepEqual(fs.readFileSync(deck), styled(style), `only the data-cover value may change to ${style}`);
+      assert.deepEqual(await get(url), {status: 200, body: styled(style)});
+    }
+    for (const headers of [{}, {Origin: 'https://example.com'}, {Origin: 'null'}, {Origin: origin.replace('http:', 'https:')}]) {
+      assert.equal(await save('red', headers), 405, `only the presented page may save a style, not ${JSON.stringify(headers)}`);
+    }
+    for (const style of ['', 'RED', '-red', 'red%22', 'red/x', 'a'.repeat(33)]) {
+      assert.equal(await save(style), 405, `"${style}" is not a style`);
+    }
+    assert.equal((await get(url, {method: 'POST', headers: {Origin: origin}})).status, 405);
+    assert.deepEqual(fs.readFileSync(deck), styled('light'), 'refused requests must leave the file alone');
+    if (windows) {
+      fs.chmodSync(deck, 0o444);
+      assert.equal(await save('red'), 500, 'a read-only file must be reported');
+      assert.deepEqual(await get(url), {status: 200, body: styled('light')});
+      fs.chmodSync(deck, 0o666);
+      // A reader that does not share deletion, as some editors do, only rules out swapping the file.
+      const holder = run(powershell, ['-NoLogo', '-NoProfile', '-Command', '$f=[IO.File]::Open($env:HELD_FILE,"Open","Read","ReadWrite");"held";[void][Console]::ReadLine();$f.Dispose()'], {env: {...env, HELD_FILE: deck}});
+      while (!holder.logs.includes('held') && holder.code === null) await pause(50);
+      assert.equal(await save('red'), 204, server.logs);
+      assert.deepEqual(fs.readFileSync(deck), styled('red'), 'an open file must still be saved completely');
+      holder.child.stdin.write('\n');
+      await holder.closed;
+    }
+    // An older deck without data-cover cannot keep a style; the talk goes on.
+    const old = Buffer.from('<!doctype html><html lang="zh-CN"><title>旧版</title>');
+    fs.writeFileSync(deck, old);
+    assert.equal(await save('red'), 500);
+    assert.deepEqual(await get(url), {status: 200, body: old});
+    // Windows PowerShell writes to a pipe in the system code page, which garbles Chinese text here.
+    if (!windows) assert.match(server.logs, /风格没能保存到文件/);
+    fs.writeFileSync(deck, page('修改后的汇报'));
+    assert.deepEqual(fs.readdirSync(folder).sort(), ['HIT-HTML-local.cmd', 'ready.json', path.basename(deck)].sort(), 'no temporary copy may stay behind');
+
     fs.renameSync(deck, deck + '.moved');
     const missing = await get(url);
     assert.equal(missing.status, 500);
@@ -85,7 +130,7 @@ const run = (command, args, options) => {
       assert.equal(result, 1, `${path.basename(target)} must be refused: ${attempt.logs}`);
       assert.equal(fs.existsSync(refused), false);
     }
-    console.log('PASS dropped deck: exact file, edits on refresh, missing file reported, only HTML accepted');
+    console.log('PASS dropped deck: exact file, edits on refresh, style saved into the file, missing file reported, only HTML accepted');
   } finally {
     if (server.code === null) {
       if (windows) await run('taskkill.exe', ['/pid', String(server.child.pid), '/T', '/F'], {windowsHide: true}).closed;

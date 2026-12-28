@@ -161,6 +161,15 @@ const until = async (condition, message, timeout = 20000) => {
     await viewer.waitForFunction(() => document.documentElement.dataset.cover === 'light');
     assert.equal(await first.page.evaluate(() => document.documentElement.dataset.cover), 'light', 'T must switch the workbench');
     assert.ok(await viewer.evaluate(() => !!document.fullscreenElement), 'Switching the style must keep the audience fullscreen');
+    // The choice is written into the CMD, whichever window T was pressed in.
+    const storedStyle = file => /<html lang="zh-CN" data-cover="([a-z]+)">/.exec(fs.readFileSync(file, 'utf8'))[1];
+    const panelNote = page => page.evaluate(() => document.querySelector('#theme-switch.visible small')?.textContent);
+    await until(async () => await panelNote(first.page) === '已保存到文件', 'The workbench must confirm that the style was saved');
+    assert.equal(storedStyle(single), 'light');
+    await viewer.bringToFront();
+    await viewer.keyboard.press('t');
+    await until(() => storedStyle(single) === 'red', 'T in the audience window must be saved too');
+    await first.page.bringToFront();
     await first.page.locator('#presenter-font-up').click();
     const font = await first.page.locator('#presenter-script').evaluate(e => getComputedStyle(e).getPropertyValue('--p-note-size'));
     assert.equal(first.context.pages().length, 2);
@@ -177,11 +186,13 @@ const until = async (condition, message, timeout = 20000) => {
     assert.equal(second.browser.isConnected(), true, 'Quitting one presentation must preserve another browser');
     assert.equal(second.closed, false);
     assert.equal(await second.page.title(), '哈工大 · 学术汇报 HTML 模板');
+    // The second browser shares no profile with the first one, like another computer.
+    assert.equal(await second.page.evaluate(() => document.documentElement.dataset.cover), 'red', 'Another browser must open the saved style');
     await quit(second, '\x1b');
     assert.equal(fs.existsSync(second.info.profile), false, 'Transient profile should be cleaned up');
     const third = await start('third', first.info.port);
     assert.equal(third.info.profile, first.info.profile, 'Normal relaunch should reuse presentation preferences');
-    assert.equal(await third.page.evaluate(() => document.documentElement.dataset.cover), 'tech', 'A relaunch must start in the style of the deck');
+    assert.equal(await third.page.evaluate(() => document.documentElement.dataset.cover), 'red', 'A relaunch must open the saved style');
     const thirdCDP = await third.context.newCDPSession(third.page);
     await thirdCDP.send('Browser.setPermission', {permission: {name: 'window-management'}, setting: 'granted', origin: new URL(third.info.url).origin});
     const thirdViewer = await openPresenter(third);
@@ -197,7 +208,7 @@ const until = async (condition, message, timeout = 20000) => {
     await quit(third, '\x03');
     const fourth = await start('fourth', first.info.port);
     await quit(fourth, 'q');
-    console.log('PASS managed browser: launch display, windowed homepage/workbench, automatic audience fullscreen after activation expiry, restored-bounds/fullscreen override, Q/Esc/Ctrl+C, isolated concurrent browsers and persistent preferences');
+    console.log('PASS managed browser: launch display, windowed homepage/workbench, automatic audience fullscreen after activation expiry, restored-bounds/fullscreen override, Q/Esc/Ctrl+C, isolated concurrent browsers, persistent preferences and a style saved into the CMD');
   } finally {
     for (const session of sessions) {
       if (!session.closed) {

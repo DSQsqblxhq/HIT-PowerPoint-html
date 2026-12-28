@@ -12,7 +12,7 @@
 | `tests/` | 自动测试 |
 | `dist/` | 构建得到的下载文件，不提交 |
 
-所有风格共用一份页面、样式和脚本，只有第一行 `data-cover` 的值不同，因此不要为某种风格单独提交一份 HTML。
+所有风格都在这一份 HTML 里，用哪一种由第一行 `data-cover` 的值决定，因此不要为某种风格单独提交或发布一份 HTML。
 
 `HIT-HTML.html` 的文件名和位置不要改动：在线预览、下载链接和构建脚本都使用它。
 
@@ -23,7 +23,7 @@
 | 文件 | 作用 |
 | --- | --- |
 | `src/deck.css` | 画布、各种版式和三种风格 |
-| `src/deck-workbench.js` | 翻页、目录、切换风格、讲稿与计时、双屏同步和换屏 |
+| `src/deck-workbench.js` | 翻页、目录、切换与保存风格、讲稿与计时、双屏同步和换屏 |
 | `src/deck-presenter.css` | 演讲者工作台和幻灯片总览的界面 |
 
 修改后运行 `python tools/build_html.py`，三个文件压缩后写入 `HIT-HTML.html`。注释和变量名只留在源码里，不会增加 HTML 的大小。不要直接修改 HTML 中压缩过的部分：下次构建会覆盖，测试也会检查两边是否一致。
@@ -33,10 +33,10 @@
 ```bash
 npm ci                          # 第一次使用前安装工具，需要 Node.js 22 或更新的版本
 python tools/build_html.py      # 由 src/ 重新生成 HTML 中的样式与脚本
-python tools/build_release.py   # 生成 dist/：每种风格一个 HTML，加一个 CMD
+python tools/build_release.py   # 生成 dist/：一个 HTML 和一个 CMD
 npm test                        # 不需要浏览器的测试
 npm run test:layout             # 长题目、多章节在每种风格下的排版
-npm run test:theme              # 按 T 切换风格，含双屏同步
+npm run test:theme              # 切换风格（含双屏同步）和保存风格
 npm run test:print              # PDF 导出
 npm run test:deck               # 拖入启动器的汇报；test:offline 测试 CMD 损坏后的恢复
 npm run screenshots             # 更新 README 预览图
@@ -50,10 +50,20 @@ npm run screenshots             # 更新 README 预览图
 
 1. 在 `src/deck.css` 中参照 `:root[data-cover=light]` 增加一组变量。浅色版就是只换颜色的例子，不需要新底图。
 2. 需要新底图时，参照红色版，在 `HIT-HTML.html` 的封面、`<template id="contents-art">` 和结束页各加一个 `<svg class="blueprint-art art-名称">`，并在 `src/deck.css` 中控制显示。
-3. 把取值和中文名称加到 `HIT-HTML.html` 第一段脚本的 `THEMES`（按 `T` 时按这里的顺序切换），并加到 `tools/build_release.py` 的 `STYLES`，以及 `tests/layout-fit.cjs`。
-4. 在 README 的风格表中加上预览图和下载链接。`npm test` 会核对下载链接与构建结果是否一致。
+3. 把取值和中文名称加到 `HIT-HTML.html` 第一段脚本的 `THEMES`（按 `T` 时按这里的顺序切换），并加到 `tests/layout-fit.cjs`。取值以小写字母开头，只用小写字母、数字和连字符。
+4. 在 README 的风格表中加上预览图和在线预览链接，`npm test` 会检查。
 
-下载文件名只用英文字母、数字和连字符：GitHub 会改写发布文件名中的其他字符。
+## 风格怎样保存
+
+选好的风格只写在文件里，不使用浏览器存储，这样文件拷到别的电脑也不变。保存时只替换 `data-cover` 的值，其他字节原样写回。
+
+| 打开方式 | 由谁写入 |
+| --- | --- |
+| Windows 启动器 | 页面向 `/theme/<取值>` 发送 POST，由 `tools/local/Start-Presentation.ps1` 的 `Save-PresentationStyle` 改写文件。只接受来源为本机放映地址的请求 |
+| 直接打开 HTML | 页面用浏览器的文件接口（`showOpenFilePicker`）改写用户选中的文件，只有 Chrome 和 Edge 支持 |
+| 在线预览 | 页面生成当前风格的 HTML 供下载 |
+
+双屏放映时只由工作台写入。测试见 `tests/save-style.cjs`（页面）和 `tests/launcher-deck.cjs`、`tests/local-launcher.cjs`（启动器）。浏览器的文件对话框无法自动测试，页面测试里用替身代替；改动这一部分后，在 Windows 的 Chrome 和 Edge 里各手动保存一次。
 
 ## 发布版本
 

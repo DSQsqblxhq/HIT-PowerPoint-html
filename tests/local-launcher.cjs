@@ -72,6 +72,17 @@ const get = (url, options = {}) => new Promise((resolve, reject) => {
     fs.writeFileSync(single, edit(payload.toString('utf8')));
     assert.deepEqual((await get(url)).body, updated);
     fs.writeFileSync(single, payload);
+    // The style chosen with T is saved into the CMD itself, which stays the CMD that is running.
+    // The same tag in the notes above the deck is not the deck.
+    const mention = text => Buffer.from(text.toString('utf8').replace('HIT HTML 单文件本地双屏放映', '<html lang="zh-CN" data-cover="note">'));
+    fs.writeFileSync(single, mention(payload));
+    const saved = await get(new URL('/theme/red', url), {method: 'POST', headers: {Origin: url.origin}});
+    assert.equal(saved.status, 204, logs);
+    const inRed = Buffer.from(payload.toString('utf8').replace('<html lang="zh-CN" data-cover="tech">', '<html lang="zh-CN" data-cover="red">'));
+    assert.notDeepEqual(inRed, payload);
+    assert.deepEqual(fs.readFileSync(single), mention(inRed), 'only the data-cover value of the built-in deck may change');
+    assert.notDeepEqual(mention(inRed), inRed);
+    assert.deepEqual((await get(url)).body, Buffer.from(content.toString('utf8').replace('data-cover="tech"', 'data-cover="red"')));
     assert.deepEqual(fs.readdirSync(folder).sort(), ['HIT-HTML-local.cmd', 'server-ready.json']);
     if (process.env.HIT_VERIFY_LAUNCHER_SCREENS === '1') {
       const test = spawn(process.execPath, [path.join(__dirname, 'presenter-multiscreen.cjs')], {stdio: 'inherit', env: {...process.env, HIT_PRESENTATION_URL: info.url}});
@@ -86,7 +97,8 @@ const get = (url, options = {}) => new Promise((resolve, reject) => {
     assert.equal(fs.existsSync(ready), false);
     await assert.rejects(get(url), error => error.code === 'ECONNREFUSED');
     assert.doesNotMatch(logs, /Terminate batch job|终止批处理|\(Y\/N\)/i);
-    console.log('PASS single CMD: exact HTML, edits, restricted routes and Q exits cleanly without confirmation');
+    assert.doesNotMatch(logs, /is not recognized|cannot find|不是内部或外部命令|找不到/i, 'The CMD must finish normally after it was rewritten');
+    console.log('PASS single CMD: exact HTML, edits, style saved into the CMD, restricted routes and Q exits cleanly without confirmation');
     if (process.platform === 'win32') {
       for (const key of ['Q', 'CtrlC']) {
         const test = spawn(powershell, ['-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'console-quit.ps1'), '-Launcher', single, '-ReadyFile', path.join(folder, `console-${key}.json`), '-Key', key], {stdio: 'inherit', env});

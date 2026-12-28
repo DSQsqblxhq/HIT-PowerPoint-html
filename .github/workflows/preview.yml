@@ -53,7 +53,7 @@ jobs:
       - name: Verify that long titles and chapter names fit in every style
         run: npm run test:layout
 
-      - name: Verify switching styles with T in both presentation windows
+      - name: Verify switching styles in both presentation windows and saving them
         run: npm run test:theme
 
       - name: Verify HTTPS automatic audience fullscreen

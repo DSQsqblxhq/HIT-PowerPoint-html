@@ -178,6 +178,34 @@ function Read-Presentation {
     }
     return ,([System.Text.Encoding]::UTF8.GetBytes($html))
 }
+function Save-PresentationStyle([string]$Style) {
+    # The style chosen with T lives in the deck itself, so it follows the file to any computer.
+    $path = if ($DeckPath) { $DeckPath } else { $SelfPath }
+    # Latin-1 maps every byte to one character: all other bytes are written back unchanged.
+    $latin1 = [System.Text.Encoding]::GetEncoding(28591)
+    $text = $latin1.GetString([System.IO.File]::ReadAllBytes($path))
+    $start = if ($DeckPath) { 0 } else { $text.IndexOf("`n<!-- === HIT HTML START === -->", [StringComparison]::Ordinal) }
+    $match = if ($start -ge 0) { [regex]::new('(?i)<html\b[^>]*?\bdata-cover=["'']?([\w-]+)').Match($text, $start) }
+    if (-not $match -or -not $match.Success) { throw '文件开头的 <html> 标签里没有 data-cover。' }
+    $value = $match.Groups[1]
+    if ($value.Value -ceq $Style) { return }
+    $bytes = $latin1.GetBytes($text.Substring(0, $value.Index) + $Style + $text.Substring($value.Index + $value.Length))
+    # Write a complete copy first and swap it in, so a failure never leaves half a deck.
+    $copy = $path + '.hit.tmp'
+    try {
+        [System.IO.File]::WriteAllBytes($copy, $bytes)
+        try { [System.IO.File]::Replace($copy, $path, [NullString]::Value, $true) }
+        catch {
+            # Another program has the file open, or the drive cannot swap files: overwrite it in
+            # place, without emptying it first.
+            $target = [System.IO.File]::Open($path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Write, [System.IO.FileShare]::ReadWrite)
+            try {
+                $target.Write($bytes, 0, $bytes.Length)
+                $target.SetLength($bytes.Length)
+            } finally { $target.Dispose() }
+        }
+    } finally { [System.IO.File]::Delete($copy) }
+}
 [void](Read-Presentation)
 $listener = $null
 $lastPort = if ($Port -eq 0) { 0 } else { [Math]::Min($Port + 10, 65535) }
@@ -383,10 +411,11 @@ try {
     Write-Host '双屏：系统设为扩展 -> 点击演讲 -> 允许本机地址的屏幕管理权限。'
     if ($DeckPath) {
         Write-Host ('正在放映：{0}' -f $DeckPath)
+        Write-Host '切换风格：在放映页面或工作台按 T，选好的风格会保存到这份 HTML。'
         Write-Host '修改内容：用文本编辑器修改这份 HTML，按 UTF-8 保存后刷新。'
     } else {
         Write-Host '正在放映内置模板；放映自己的汇报：退出后把 HTML 文件拖到此 CMD 上。'
-        Write-Host '切换风格：在放映页面或工作台按 T，依次为科技版、浅色版、红色版。'
+        Write-Host '切换风格：在放映页面或工作台按 T，依次为科技版、浅色版、红色版，选好的风格会保存到此 CMD。'
         Write-Host '修改内容：编辑此 CMD 末尾的页面文字、CONFIG 和 NOTES，按 UTF-8 保存后刷新。'
     }
     if ($consoleInput) {
@@ -447,23 +476,43 @@ try {
             $stream.WriteTimeout = 5000
             $reader = [System.IO.StreamReader]::new($stream, [System.Text.Encoding]::ASCII, $false, 4096, $true)
             $line = $reader.ReadLine()
-            if (-not $line -or $line.Length -gt 2048 -or $line -notmatch '^(GET|HEAD) (/[^ ]*) HTTP/1\.[01]$') {
+            if (-not $line -or $line.Length -gt 2048 -or $line -notmatch '^(GET|HEAD|POST) (/[^ ]*) HTTP/1\.[01]$') {
                 Send-Response $stream 405 'Method Not Allowed' ([byte[]]@()) $false
                 continue
             }
             $headOnly = $Matches[1] -eq 'HEAD'
+            $posted = $Matches[1] -eq 'POST'
             $requestPath = $Matches[2].Split('?')[0]
             $headerLength = 0
             $hostAllowed = $false
+            $fromDeck = $false
             while ($null -ne ($line = $reader.ReadLine()) -and $line -ne '') {
                 $headerLength += $line.Length
                 if ($headerLength -gt 16384) { throw 'Request headers too large' }
                 if ($line -match '^Host:\s*(.+?)\s*$') {
                     $hostAllowed = $Matches[1] -in @("127.0.0.1:$boundPort", "localhost:$boundPort")
+                } elseif ($line -match '^Origin:\s*(.+?)\s*$') {
+                    # Browsers set this header themselves, so another site cannot pose as the deck.
+                    $fromDeck = $Matches[1] -in @("http://127.0.0.1:$boundPort", "http://localhost:$boundPort")
                 }
             }
             if (-not $hostAllowed) {
                 Send-Response $stream 400 'Bad Request' ([byte[]]@()) $headOnly
+            } elseif ($posted) {
+                if (-not $fromDeck -or $requestPath -cnotmatch '^/theme/([a-z][a-z0-9-]{0,31})$') {
+                    Send-Response $stream 405 'Method Not Allowed' ([byte[]]@()) $false
+                    continue
+                }
+                $saveError = $null
+                try { Save-PresentationStyle $Matches[1] } catch { $saveError = $_.Exception.GetBaseException().Message }
+                if ($saveError) {
+                    Write-Host ''
+                    Write-Host '风格没能保存到文件，本次放映不受影响。'
+                    Write-Host $saveError
+                    Send-Response $stream 500 'Internal Server Error' ([byte[]]@()) $false
+                } else {
+                    Send-Response $stream 204 'No Content' ([byte[]]@()) $false
+                }
             } elseif ($requestPath -in @('/', '/HIT-HTML.html')) {
                 Send-Response $stream 200 'OK' (Read-Presentation) $headOnly
                 if (-not $headOnly) { $browserState.PageServed = $true }

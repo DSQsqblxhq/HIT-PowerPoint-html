@@ -1,5 +1,5 @@
 /*
- * HIT-HTML 的放映脚本：翻页、目录、切换风格、演讲者工作台和双屏同步。
+ * HIT-HTML 的放映脚本：翻页、目录、切换与保存风格、演讲者工作台和双屏同步。
  *
  * 运行 python tools/build_html.py，本文件压缩后写入 HIT-HTML.html 的最后一段脚本。
  * 注释和变量名只保留在这里，不会增加 HTML 的大小。
@@ -278,10 +278,21 @@ function showControls() {
   }
 }
 
-/* ===== 切换风格 ===== */
-// 只改当前窗口的 data-cover 和网址参数，不改动文件。
+/* ===== 切换与保存风格 ===== */
+// 风格只记在文件里，就是第一行 <html> 标签的 data-cover；文件拷到哪台电脑，打开都是保存时的风格。
+//   用启动器放映   按 T 切换后，由启动器写回正在放映的文件
+//   直接打开 HTML  浏览器不让网页自行改文件：按 Ctrl+S，选中这份文件并确认后写入，之后再切换就自动写入
+//   在线预览       按 Ctrl+S，下载一份当前风格的 HTML
+const servedByLauncher =
+  location.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(location.hostname);
+const saveShortcut = navigator.platform.startsWith('Mac') ? '⌘S' : 'Ctrl+S';
 let themeTimer = 0;
+// 一次只写一份，后一次等前一次写完，留在文件里的总是最后选的风格。
+let themeSave = Promise.resolve();
+// 按 Ctrl+S 选中、并已允许修改的文件。
+let deckFile = null;
 
+// 只改当前窗口的 data-cover 和网址参数。
 function setTheme(theme) {
   const root = document.documentElement;
   if (!Object.hasOwn(THEMES, theme) || theme === root.dataset.cover) {
@@ -295,29 +306,120 @@ function setTheme(theme) {
   } catch {}
 }
 
+// 屏幕下方的提示：各种风格的名称，以及当前风格是否已存进文件。观众窗口只显示名称。
+function showThemePanel(note = '', keepOpen = false) {
+  const panel = byId('theme-switch');
+  const current = document.documentElement.dataset.cover;
+  const items = Object.entries(THEMES).map(([theme, name]) => {
+    const item = document.createElement('span');
+    item.textContent = name;
+    item.setAttribute('aria-current', String(theme === current));
+    return item;
+  });
+  if (role !== 'audience') {
+    const status = document.createElement('small');
+    status.textContent = note;
+    items.push(status);
+  }
+  panel.replaceChildren(...items);
+  panel.classList.add('visible');
+  clearTimeout(themeTimer);
+  if (!keepOpen) {
+    themeTimer = setTimeout(() => panel.classList.remove('visible'), note ? 3200 : 1600);
+  }
+  byId('announcement').textContent = `当前为${THEMES[current]}${note ? '，' + note : ''}`;
+}
+
 // 按 T：换到下一种风格，并通知对方窗口。
 function switchTheme() {
   const names = Object.keys(THEMES);
   const theme = names[(names.indexOf(document.documentElement.dataset.cover) + 1) % names.length];
-  const panel = byId('theme-switch');
   setTheme(theme);
+  showThemePanel();
   if (role === 'audience') {
     send('theme', {theme});
   } else {
     sendState();
+    keepTheme();
   }
-  panel.replaceChildren(
-    ...names.map(name => {
-      const item = document.createElement('span');
-      item.textContent = THEMES[name];
-      item.setAttribute('aria-current', String(name === theme));
-      return item;
-    }),
-  );
-  panel.classList.add('visible');
-  clearTimeout(themeTimer);
-  themeTimer = setTimeout(() => panel.classList.remove('visible'), 1600);
-  byId('announcement').textContent = `已切换为${THEMES[theme]}`;
+}
+
+// 把文件内容里的 data-cover 换成指定的风格，其余内容一个字节都不变。
+async function withTheme(file, theme) {
+  // latin1 中一个字节就是一个字符，查到的位置就是字节位置。
+  const head = new TextDecoder('latin1').decode(await file.slice(0, 65536).arrayBuffer());
+  const match = /(<html\b[^>]*?\bdata-cover=["']?)([\w-]+)/i.exec(head);
+  const start = match.index + match[1].length;
+  return new Blob([file.slice(0, start), theme, file.slice(start + match[2].length)], {type: 'text/html'});
+}
+
+async function writeTheme(handle, theme) {
+  const page = await withTheme(await handle.getFile(), theme);
+  await page.stream().pipeTo(await handle.createWritable());
+}
+
+// 不必询问就能写入时，写入并返回 true。
+async function storeTheme(theme) {
+  if (servedByLauncher) {
+    return (await fetch('/theme/' + theme, {method: 'POST', keepalive: true})).ok;
+  }
+  if (deckFile) {
+    await writeTheme(deckFile, theme);
+    return true;
+  }
+  return false;
+}
+
+// 切换之后：能自动写入就写入，否则提示怎样保存。在观众窗口切换时不显示提示。
+function keepTheme(showResult = true) {
+  themeSave = themeSave.then(async () => {
+    const theme = document.documentElement.dataset.cover;
+    const saved = await storeTheme(theme).catch(() => false);
+    if (!showResult || theme !== document.documentElement.dataset.cover) {
+      return;
+    }
+    if (saved) {
+      showThemePanel('已保存到文件');
+    } else if (location.protocol === 'file:') {
+      showThemePanel(`按 ${saveShortcut} 保存到文件`);
+    } else {
+      const failure = servedByLauncher ? '没能写进文件，' : '';
+      showThemePanel(`${failure}按 ${saveShortcut} 下载${THEMES[theme]}`);
+    }
+  });
+}
+
+// 按 Ctrl+S：保存当前风格，返回要显示的结果。
+async function saveDeck() {
+  const theme = document.documentElement.dataset.cover;
+  const fileName = decodeURIComponent(location.pathname.split('/').pop()) || 'HIT-HTML.html';
+  if (await storeTheme(theme).catch(() => false)) {
+    return '已保存到文件';
+  }
+  if (location.protocol !== 'file:') {
+    const response = await fetch(location.pathname);
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(await withTheme(await response.blob(), theme));
+    link.download = fileName;
+    link.click();
+    return `已下载${THEMES[theme]}`;
+  }
+  if (!window.showOpenFilePicker) {
+    return '此浏览器不能修改文件，请改用 Chrome 或 Edge';
+  }
+  // 对话框会挡住提示，先留一点时间看清要选哪个文件。
+  showThemePanel(`请在弹出的窗口里选中这份文件：${fileName}`, true);
+  await new Promise(resolve => setTimeout(resolve, 1200));
+  const [handle] = await showOpenFilePicker({
+    types: [{description: 'HTML', accept: {'text/html': ['.html', '.htm']}}],
+  });
+  // 同一个文件名，大小写和 Unicode 写法可能不同。
+  if (handle.name.normalize().toLowerCase() !== fileName.normalize().toLowerCase()) {
+    return `没有保存，选中的是另一份文件：${handle.name}`;
+  }
+  await writeTheme(handle, theme);
+  deckFile = handle;
+  return '已保存到文件';
 }
 
 /* ===== 讲稿与计时 ===== */
@@ -591,6 +693,7 @@ function receive(message) {
       if (role === 'presenter') {
         setTheme(message.theme);
         sendState();
+        keepTheme(false);
       }
       break;
     case 'geometry':
@@ -2487,6 +2590,19 @@ document.addEventListener('fullscreenchange', () => {
 });
 
 document.addEventListener('keydown', event => {
+  if (
+    (event.key === 's' || event.key === 'S') &&
+    (event.ctrlKey || event.metaKey) &&
+    !event.altKey &&
+    !event.shiftKey &&
+    role !== 'audience'
+  ) {
+    event.preventDefault();
+    if (!event.repeat) {
+      themeSave = themeSave.then(saveDeck).then(showThemePanel, () => showThemePanel('没有保存'));
+    }
+    return;
+  }
   if (
     (event.key === 't' || event.key === 'T') &&
     !event.altKey &&

@@ -12,7 +12,7 @@ const names = {tech: '科技版', light: '浅色版', red: '红色版'};
 const theme = page => page.evaluate(() => document.documentElement.dataset.cover);
 const slide = page => page.evaluate(() => [...document.querySelectorAll('#stage > .slide')].findIndex(item => item.classList.contains('active')));
 const indicator = page => page.locator('#theme-switch').evaluate(panel => panel.classList.contains('visible')
-  ? {names: [...panel.children].map(item => item.textContent), current: panel.querySelector('[aria-current=true]').textContent} : null);
+  ? {names: [...panel.querySelectorAll('span')].map(item => item.textContent), current: panel.querySelector('[aria-current=true]').textContent} : null);
 const becomes = (page, value) => page.waitForFunction(expected => document.documentElement.dataset.cover === expected, value, {timeout: 5000});
 
 (async () => {
@@ -67,7 +67,7 @@ const becomes = (page, value) => page.waitForFunction(expected => document.docum
       await page.keyboard.press('Shift+T');
       assert.deepEqual([await theme(page), await page.locator('#overview-modal').evaluate(modal => modal.open)], ['tech', true], label('T must work inside the overview'));
       await page.keyboard.press('Escape');
-      await page.waitForFunction(() => !document.getElementById('theme-switch').classList.contains('visible'), null, {timeout: 4000});
+      await page.waitForFunction(() => !document.getElementById('theme-switch').classList.contains('visible'), null, {timeout: 6000});
       await page.emulateMedia({media: 'print'});
       assert.equal(await page.locator('#theme-switch').evaluate(panel => getComputedStyle(panel).display), 'none', label('the indicator must not be printed'));
       await single.context.close();
@@ -82,10 +82,11 @@ const becomes = (page, value) => page.waitForFunction(expected => document.docum
       await becomes(audience, 'red');
       assert.equal((await indicator(page)).current, names.red);
       assert.equal(await indicator(audience), null, label('the audience must not see the indicator of the workbench'));
-      await page.waitForFunction(() => !document.getElementById('theme-switch').classList.contains('visible'), null, {timeout: 4000});
+      await page.waitForFunction(() => !document.getElementById('theme-switch').classList.contains('visible'), null, {timeout: 6000});
       await audience.keyboard.press('t');
       await becomes(page, 'tech');
       assert.deepEqual([await theme(audience), await indicator(page)], ['tech', null], label('T in the audience window must reach the workbench'));
+      assert.equal(await audience.locator('#theme-switch small').count(), 0, label('the audience must not see how to save the style'));
       await page.keyboard.press('t');
       await becomes(audience, 'light');
       await page.keyboard.press('ArrowRight');
