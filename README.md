@@ -1,11 +1,11 @@
-<h1 align="center">
+<p align="center">
   <a href="https://dsqsqblxhq.github.io/HIT-PowerPoint-html/">
     <picture>
       <source media="(max-width: 768px)" srcset="docs/screenshots/hero-phone.svg">
       <img src="docs/screenshots/hero.svg" alt="哈工大学术汇报模板" width="100%">
     </picture>
   </a>
-</h1>
+</p>
 
 <p align="center">
   <b><a href="https://dsqsqblxhq.github.io/HIT-PowerPoint-html/">在线预览</a></b>　　
@@ -19,10 +19,12 @@
 
 三种风格都在这一个文件里，放映时按 `T` 切换，也可以先看效果：[科技版](https://dsqsqblxhq.github.io/HIT-PowerPoint-html/HIT-HTML.html)、[红色版](https://dsqsqblxhq.github.io/HIT-PowerPoint-html/HIT-HTML.html?theme=red)、[浅色版](https://dsqsqblxhq.github.io/HIT-PowerPoint-html/HIT-HTML.html?theme=light)。
 
-<picture>
-  <source media="(max-width: 768px)" srcset="docs/screenshots/pages-phone.webp">
-  <img src="docs/screenshots/pages.webp" alt="示例汇报《冰为什么这么滑》的六页：封面、目录、科学问题、技术路线、研究证据和结束页" width="100%">
-</picture>
+<p>
+  <picture>
+    <source media="(max-width: 768px)" srcset="docs/screenshots/pages-phone.webp">
+    <img src="docs/screenshots/pages.webp" alt="示例汇报《冰为什么这么滑》的六页：封面、目录、科学问题、技术路线、研究证据和结束页" width="100%">
+  </picture>
+</p>
 
 ## 开始使用
 
@@ -34,10 +36,12 @@
 
 观众看幻灯片，你看下一页、讲稿和时间。
 
-<picture>
-  <source media="(max-width: 768px)" srcset="docs/screenshots/presenter-phone.webp">
-  <img src="docs/screenshots/presenter.webp" alt="演讲者工作台：当前页、下一页、讲稿和计时" width="100%">
-</picture>
+<p>
+  <picture>
+    <source media="(max-width: 768px)" srcset="docs/screenshots/presenter-phone.webp">
+    <img src="docs/screenshots/presenter.webp" alt="演讲者工作台：当前页、下一页、讲稿和计时" width="100%">
+  </picture>
+</p>
 
 Windows 上可以用[双屏启动器](https://github.com/DSQsqblxhq/HIT-PowerPoint-html/releases/latest/download/HIT-HTML-local.cmd)：把 HTML 拖到它上面，观众画面会自动在副屏全屏，[用法见这里](docs/WINDOWS_LAUNCHER.md)。
 
