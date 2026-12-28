@@ -497,7 +497,7 @@ function New-PresentationErrorPage([string]$Reason) {
 <style>body{margin:0;padding:48px;font:16px/1.7 "Microsoft YaHei",system-ui,sans-serif;color:#162b43;background:#f4f7fb}h1{font-size:22px;margin:0 0 12px}p{margin:0 0 10px}code{background:#e6eef8;padding:1px 5px;border-radius:3px}</style></head>
 <body><h1>页面读取失败，放映服务仍在运行</h1>
 <p>$([System.Net.WebUtility]::HtmlEncode($Reason))</p>
-<p>$hint</p>
+<p>$([System.Net.WebUtility]::HtmlEncode($hint))</p>
 <p>修复文件后按 F5 刷新即可恢复，无需重新启动或重新打开浏览器。</p></body></html>
 "@
     return [System.Text.Encoding]::UTF8.GetBytes($body)

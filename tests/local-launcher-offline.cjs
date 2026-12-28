@@ -113,6 +113,7 @@ function request(port, requestPath, method = 'GET') {
       const answer = await request(port, '/HIT-HTML.html');
       assert.equal(answer.status, 500, `${damage} must answer 500`);
       assert.match(answer.body.toString('utf8'), /内嵌资源标记不完整或已损坏/);
+      assert.match(answer.body.toString('utf8'), /&lt;!--HIT-1--&gt;/, 'the comments to look for must be readable on the page');
       assert.equal(exited, false, `${damage} must not end the presentation`);
     }
 
