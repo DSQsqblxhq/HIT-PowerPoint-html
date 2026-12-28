@@ -1,3 +1,11 @@
+/*
+ * 演讲者工作台与幻灯片总览的样式。
+ *
+ * 运行 python tools/build_html.py，本文件压缩后写入 HIT-HTML.html 的 <style data-hit-style="presenter">。
+ * 注释不会进入 HTML。
+ */
+
+/* ===== 工作台外框 ===== */
 .p-console[hidden] {
   display:none!important
 }
@@ -11,12 +19,14 @@
   position:fixed;
   inset:0
 }
+/* 工作台窗口不显示放映画面，观众窗口不显示“演讲”和“打印”按钮 */
 html[data-role=presenter] .deck-viewport,html[data-role=presenter] body>.controls {
   display:none
 }
 html[data-role=audience] #presenter-start,html[data-role=audience] #print {
   display:none!important
 }
+/* 顶栏与按钮 */
 .p-header {
   border-bottom:3px solid var(--hit-blue);
   background:#fff;
@@ -98,6 +108,7 @@ html[data-role=audience] #presenter-start,html[data-role=audience] #print {
   outline-offset:3px;
   outline:2px solid #4594ef
 }
+/* 状态栏：连接状态、播放屏幕和提示 */
 .p-statusbar {
   background:#edf3fa;
   border-bottom:1px solid #d9e3ee;
@@ -159,6 +170,8 @@ html[data-role=audience] #presenter-start,html[data-role=audience] #print {
   font-size:12px!important;
   line-height:1.65!important
 }
+
+/* ===== 可以拖动的卡片 ===== */
 .p-workspace {
   flex:1;
   min-height:0;
@@ -231,6 +244,7 @@ html[data-role=audience] #presenter-start,html[data-role=audience] #print {
   position:relative;
   overflow:hidden
 }
+/* 缩略图，当前页、下一页和总览共用 */
 .p-preview {
   background:#edf1f6;
   border:1px solid #d9e3ee;
@@ -286,6 +300,7 @@ button.p-preview:hover:not(:disabled) {
 .p-end[hidden] {
   display:none
 }
+/* 讲稿 */
 .p-script-body {
   flex-direction:column;
   padding:0;
@@ -349,6 +364,7 @@ button.p-preview:hover:not(:disabled) {
   font-size:11px;
   display:flex
 }
+/* 计时与翻页 */
 .p-timer-body {
   padding:14px 20px;
   overflow:auto
@@ -429,6 +445,7 @@ button.p-preview:hover:not(:disabled) {
   max-width:none;
   font-size:12px
 }
+/* 调整卡片大小的手柄 */
 .p-resize {
   cursor:nwse-resize;
   touch-action:none;
@@ -448,6 +465,7 @@ button.p-preview:hover:not(:disabled) {
   bottom:4px;
   right:4px
 }
+/* 底栏与使用说明 */
 .p-footer {
   color:#718092;
   border-top:1px dashed #a5bad3;
@@ -484,6 +502,8 @@ button.p-preview:hover:not(:disabled) {
   font-size:12px;
   line-height:1.9
 }
+
+/* ===== 较小的窗口 ===== */
 @media (width<=1150px) {
   .p-header {
     gap:12px;
@@ -514,6 +534,7 @@ button.p-preview:hover:not(:disabled) {
   }
   
 }
+/* 改用固定布局，卡片不能拖动；尺寸与 deck-workbench.js 的 canArrangeCards 一致 */
 @media (width<=900px),(height<=640px) {
   .p-console {
     overflow:auto
@@ -615,6 +636,8 @@ button.p-preview:hover:not(:disabled) {
   }
   
 }
+
+/* ===== 幻灯片总览 ===== */
 .p-overview {
   width:min(1180px,100vw - 48px);
   max-height:calc(100vh - 48px);
@@ -738,6 +761,8 @@ button.p-preview:hover:not(:disabled) {
   }
   
 }
+
+/* ===== “换屏”按钮只在观众窗口显示 ===== */
 #audience-swap {
   display:none
 }

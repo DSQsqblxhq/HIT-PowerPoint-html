@@ -4,7 +4,7 @@ description: Install Node, npm dependencies, Playwright Chromium and (on Linux) 
 inputs:
   node-version:
     description: Node.js version used by the deck tooling.
-    default: '20'
+    default: '24'
   system:
     description: full = X server + CJK fonts + window manager (Linux only); none = browser only.
     default: full
@@ -12,7 +12,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: actions/setup-node@v4
+    - uses: actions/setup-node@v7
       with:
         node-version: ${{ inputs.node-version }}
         cache: npm

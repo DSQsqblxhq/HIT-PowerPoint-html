@@ -9,6 +9,13 @@ const html = fs.readFileSync(path.resolve(__dirname, '../HIT-HTML.html'), 'utf8'
 const url = 'https://hit-presentation.test/HIT-HTML.html';
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const nativeDisplays = process.env.HIT_NATIVE_DISPLAYS === '1';
+// What a window reports about itself, printed when a step fails.
+const diagnostics = `(async () => ({
+  role: document.documentElement.dataset.role, fullscreen: !!document.fullscreenElement, focused: document.hasFocus(),
+  notice: document.getElementById("presenter-notice").textContent, status: document.getElementById("presenter-status").textContent,
+  swapDisabled: document.getElementById("presenter-swap").disabled, window: {x: screenX, y: screenY, width: outerWidth, height: outerHeight},
+  current: await __currentScreen().catch(String), requests: __fullscreenRequests,
+}))()`;
 
 (async () => {
   const errors = [], resources = [];
@@ -43,6 +50,12 @@ const nativeDisplays = process.env.HIT_NATIVE_DISPLAYS === '1';
       context.on('page', page => page.on('pageerror', error => errors.push(error.stack)));
       await context.route('https://hit-presentation.test/**', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: html}));
       await context.addInitScript(({scenario}) => {
+        // Ask the browser which display the window is on; the names inside the deck script are shortened.
+        const getDetails = window.getScreenDetails;
+        window.__currentScreen = async () => {
+          const {currentScreen} = await getDetails.call(window);
+          return {left: currentScreen.left, top: currentScreen.top};
+        };
         const request = Element.prototype.requestFullscreen;
         window.__fullscreenRequests = [];
         Element.prototype.requestFullscreen = function(options) {
@@ -63,9 +76,8 @@ const nativeDisplays = process.env.HIT_NATIVE_DISPLAYS === '1';
           return move.apply(this, args);
         };
         if (!window.opener && scenario === 'expired-activation') {
-          const details = window.getScreenDetails;
           window.getScreenDetails = async function() {
-            const result = await details.call(this);
+            const result = await getDetails.call(this);
             await new Promise(resolve => setTimeout(resolve, 6500));
             return result;
           };
@@ -92,6 +104,10 @@ const nativeDisplays = process.env.HIT_NATIVE_DISPLAYS === '1';
         assert.equal(result.exceptionDetails, undefined);
         return result.result.value;
       };
+      const audienceOn = async screen => {
+        const current = await read('__currentScreen()');
+        return current.left === screen.left && current.top === screen.top;
+      };
       const until = async check => {
         const deadline = Date.now() + 12000;
         while (Date.now() < deadline) {if (await check()) return; await pause(50);}
@@ -113,7 +129,7 @@ const nativeDisplays = process.env.HIT_NATIVE_DISPLAYS === '1';
       if (scenario === 'left' || scenario === 'right') await main.locator('#presenter-start').click();
       else await main.locator('#presenter-open').click();
       const workbench = await pending.catch(async error => {
-        console.error('Launch diagnostics:', JSON.stringify({scenario, pages: context.pages().map(page => page.url()), bounds: (await cdp.send('Browser.getWindowForTarget')).bounds, state: await read('({role:u,notice:document.getElementById("presenter-notice").textContent,fullscreen:!!document.fullscreenElement,focused:document.hasFocus(),requests:window.__fullscreenRequests,current:A&&{left:A.currentScreen.left,top:A.currentScreen.top}})')}));
+        console.error('Launch diagnostics:', JSON.stringify({scenario, pages: context.pages().map(page => page.url()), bounds: (await cdp.send('Browser.getWindowForTarget')).bounds, state: await read(diagnostics)}));
         throw error;
       });
       await workbench.waitForLoadState();
@@ -128,13 +144,12 @@ const nativeDisplays = process.env.HIT_NATIVE_DISPLAYS === '1';
         }
       }
       await workbench.waitForFunction(() => document.documentElement.dataset.role === 'presenter' && document.getElementById('presenter-status').textContent.includes('全屏放映')).catch(async error => {
-        const expression = '({role:u,session:p,connected:k,fullscreen:!!document.fullscreenElement,notice:document.getElementById("presenter-notice").textContent,status:document.getElementById("presenter-status").textContent,current:A&&{left:A.currentScreen.left,top:A.currentScreen.top},target:z,pinned:W,requests:window.__fullscreenRequests})';
-        console.error('Connection diagnostics:', JSON.stringify({scenario, audience: await read(expression), presenter: (await workCDP.send('Runtime.evaluate', {expression, returnByValue: true})).result.value, audienceBounds: (await cdp.send('Browser.getWindowForTarget')).bounds, presenterBounds: (await workCDP.send('Browser.getWindowForTarget')).bounds}));
+        console.error('Connection diagnostics:', JSON.stringify({scenario, audience: await read(diagnostics), presenter: (await workCDP.send('Runtime.evaluate', {expression: diagnostics, returnByValue: true, awaitPromise: true})).result.value, audienceBounds: (await cdp.send('Browser.getWindowForTarget')).bounds, presenterBounds: (await workCDP.send('Browser.getWindowForTarget')).bounds}));
         throw error;
       });
       await until(() => read('document.documentElement.dataset.role==="audience" && !!document.fullscreenElement'));
-      console.log('Initial fullscreen:', JSON.stringify({scenario, bounds: (await cdp.send('Browser.getWindowForTarget')).bounds, current: await read('A&&{left:A.currentScreen.left,top:A.currentScreen.top}') }));
-      await until(() => read(`A.currentScreen.left === ${layout.left} && A.currentScreen.top === ${layout.top}`));
+      console.log('Initial fullscreen:', JSON.stringify({scenario, bounds: (await cdp.send('Browser.getWindowForTarget')).bounds, current: await read('__currentScreen()')}));
+      await until(() => audienceOn(layout));
       if (nativeDisplays) assert.equal((await cdp.send('Browser.getWindowForTarget')).bounds.windowState, 'fullscreen');
       const requests = await read('window.__fullscreenRequests');
       assert.ok(requests.length > 0);
@@ -176,14 +191,13 @@ const nativeDisplays = process.env.HIT_NATIVE_DISPLAYS === '1';
           const presenterScreen = index % 2 ? primary : layout;
           await until(async () => {
             const presenterBounds = (await workCDP.send('Browser.getWindowForTarget')).bounds;
-            return onScreen(presenterBounds, presenterScreen) && await read(`!!document.fullscreenElement && A.currentScreen.left === ${audienceScreen.left} && A.currentScreen.top === ${audienceScreen.top} && window.__fullscreenRequests.at(-1).left === ${audienceScreen.left} && window.__fullscreenRequests.at(-1).top === ${audienceScreen.top}`);
+            return onScreen(presenterBounds, presenterScreen) && await audienceOn(audienceScreen) && await read(`!!document.fullscreenElement && window.__fullscreenRequests.at(-1).left === ${audienceScreen.left} && window.__fullscreenRequests.at(-1).top === ${audienceScreen.top}`);
           }).catch(async error => {
-            const expression = '({geometry:Ae(),current:A&&{left:A.currentScreen.left,top:A.currentScreen.top},target:z,peer:H,pinned:W,swap:J&&{id:J.id,phase:J.phase},notice:document.getElementById("presenter-notice").textContent,requests:window.__fullscreenRequests})';
             console.error('Swap diagnostics:', JSON.stringify({scenario, swap: index + 1, initiator,
               audienceBounds: (await cdp.send('Browser.getWindowForTarget')).bounds,
               presenterBounds: (await workCDP.send('Browser.getWindowForTarget')).bounds,
-              audience: await read(expression),
-              presenter: (await workCDP.send('Runtime.evaluate', {expression, returnByValue: true, userGesture: false})).result.value,
+              audience: await read(diagnostics),
+              presenter: (await workCDP.send('Runtime.evaluate', {expression: diagnostics, returnByValue: true, awaitPromise: true, userGesture: false})).result.value,
             }));
             throw error;
           });
@@ -199,8 +213,7 @@ const nativeDisplays = process.env.HIT_NATIVE_DISPLAYS === '1';
           }
           assert.equal(await read('document.documentElement.dataset.role'), 'audience');
           assert.equal(await read('!!document.fullscreenElement'), true);
-          assert.equal(await read('A.currentScreen.left'), audienceScreen.left);
-          assert.equal(await read('A.currentScreen.top'), audienceScreen.top);
+          assert.deepEqual(await read('__currentScreen()'), {left: audienceScreen.left, top: audienceScreen.top});
           assert.equal(await read('window.__fullscreenRequests.at(-1).left'), audienceScreen.left);
           assert.equal(await workbench.locator('#presenter-counter').textContent(), `2 / ${total}`);
           assert.equal(await workbench.locator('#presenter-timer-toggle').textContent(), '继续');

@@ -21,19 +21,23 @@ on:
       - package-lock.json
       - .github/**
   workflow_dispatch:
+  # release.yml runs these same steps, then publishes the files kept by the last two.
+  workflow_call:
 
+permissions:
+  contents: read
+
+# The caller is part of github.workflow, so a release and a push to main get separate groups.
 concurrency:
-  group: preview-${{ github.ref }}
+  group: preview-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    permissions:
-      contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: ./.github/actions/setup-deck-env
 
@@ -68,6 +72,23 @@ jobs:
           python3 tools/build_release.py
           node tests/local-launcher.cjs
           node tests/launcher-deck.cjs
+          node tests/launcher-browser.cjs
 
       - name: Verify every style and the presenter while capturing the previews
         run: npm run screenshots -- "$RUNNER_TEMP/screenshots"
+
+      - name: Keep the tested downloads
+        uses: actions/upload-artifact@v7
+        with:
+          name: downloads
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Keep the previews
+        uses: actions/upload-artifact@v7
+        with:
+          name: previews
+          path: ${{ runner.temp }}/screenshots/
+          if-no-files-found: error
+          retention-days: 7

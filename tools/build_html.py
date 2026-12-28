@@ -1,18 +1,20 @@
-"""Regenerate the minified engine assets embedded in HIT-HTML.html.
+"""Regenerate the minified styles and script embedded in HIT-HTML.html.
 
 HIT-HTML.html stays the single deliverable and the source of truth for content
-(slides, CONFIG, NOTES). The engine itself lives in readable form under src/:
+(slides, CONFIG, NOTES). How that content looks and behaves lives under src/, where names
+stay readable and comments are welcome; neither reaches the HTML:
 
     src/deck.css            -> <style data-hit-style="theme">
     src/deck-presenter.css  -> <style data-hit-style="presenter">
-    src/deck-workbench.js   -> the minified tail of the deck <script>
+    src/deck-workbench.js   -> the tail of the deck <script>, minified by terser
 
-`python tools/build_html.py` rewrites those three blocks in place.
+`python tools/build_html.py` rewrites those three blocks in place. It needs `npm ci`.
 `python tools/build_html.py --check` verifies the committed HTML is in sync and
 is what CI runs, so hand-editing a minified block is caught instead of shipped.
 """
 from pathlib import Path
 import re
+import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,45 +33,6 @@ STYLE_SOURCES = (
 ENGINE_SOURCE = 'src/deck-workbench.js'
 
 WS = ' \t\n\r\f\v\u00a0'
-REGEX_PREV_PUNCT = set('(,=:[!&|?{};+-*%<>~^/')
-REGEX_PREV_WORDS = {
-    'return', 'typeof', 'instanceof', 'in', 'of', 'new', 'delete', 'void',
-    'throw', 'case', 'do', 'else', 'yield', 'await',
-}
-MULTI_OPS = (
-    '>>>=', '===', '!==', '**=', '<<=', '>>=', '>>>', '&&=', '||=', '??=',
-    '...', '=>', '==', '!=', '<=', '>=', '&&', '||', '??', '?.', '++', '--',
-    '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '**', '<<', '>>',
-)
-NUMBER_RE = re.compile(
-    r'(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+'
-    r'|\d[\d_]*\.?[\d_]*(?:[eE][+-]?\d+)?|\.\d[\d_]*(?:[eE][+-]?\d+)?)[nN]?'
-)
-WORD_RE = re.compile(r'[A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*')
-
-
-def _is_word_char(ch):
-    return ch.isalnum() or ch in '_$' or ord(ch) > 127
-
-
-def _need_space(left, right):
-    """Minimal whitespace that still keeps two adjacent tokens apart."""
-    if not left or not right:
-        return False
-    a, b = left[-1], right[0]
-    if _is_word_char(a) and _is_word_char(b):
-        return True
-    if a == '+' and b == '+':
-        return True
-    if a == '-' and b == '-':
-        return True
-    if a == '/' and b in '/*':
-        return True
-    if a == '<' and b == '!':
-        return True
-    if a.isdigit() and b == '.':
-        return True
-    return False
 
 
 def _strip_edges(src):
@@ -81,147 +44,18 @@ def _strip_edges(src):
     return src[start:end]
 
 
-def tokenize_js(src):
-    """Tokens that matter for whitespace decisions: ws, comments, strings, regex, templates."""
-    tokens = []
-    i, n = 0, len(src)
-    prev = None
-    while i < n:
-        c = src[i]
-        if c in WS:
-            j = i
-            while j < n and src[j] in WS:
-                j += 1
-            tokens.append(('ws', src[i:j]))
-            i = j
-            continue
-        if src.startswith('//', i):
-            j = src.find('\n', i)
-            j = n if j < 0 else j
-            tokens.append(('comment', src[i:j]))
-            i = j
-            continue
-        if src.startswith('/*', i):
-            j = src.find('*/', i + 2)
-            j = n if j < 0 else j + 2
-            tokens.append(('comment', src[i:j]))
-            i = j
-            continue
-        if c in '"\'':
-            j = i + 1
-            while j < n:
-                if src[j] == '\\':
-                    j += 2
-                    continue
-                if src[j] == c:
-                    j += 1
-                    break
-                j += 1
-            tokens.append(('string', src[i:j]))
-            i = j
-            prev = 'x'
-            continue
-        if c == '`':
-            j = i + 1
-            depth = 0
-            while j < n:
-                if src[j] == '\\':
-                    j += 2
-                    continue
-                if depth == 0 and src[j] == '`':
-                    j += 1
-                    break
-                if src.startswith('${', j):
-                    depth += 1
-                    j += 2
-                    continue
-                if src[j] == '}' and depth:
-                    depth -= 1
-                    j += 1
-                    continue
-                j += 1
-            tokens.append(('template', src[i:j]))
-            i = j
-            prev = 'x'
-            continue
-        if c == '/' and (prev is None or prev in REGEX_PREV_PUNCT or prev in REGEX_PREV_WORDS):
-            j = i + 1
-            in_class = False
-            closed = False
-            while j < n:
-                ch = src[j]
-                if ch == '\\':
-                    j += 2
-                    continue
-                if ch == '\n':
-                    break
-                if in_class:
-                    if ch == ']':
-                        in_class = False
-                elif ch == '[':
-                    in_class = True
-                elif ch == '/':
-                    j += 1
-                    closed = True
-                    break
-                j += 1
-            if not closed:
-                tokens.append(('punct', '/'))
-                i += 1
-                prev = '/'
-                continue
-            while j < n and src[j].isalpha():
-                j += 1
-            tokens.append(('regex', src[i:j]))
-            i = j
-            prev = 'x'
-            continue
-        if c.isdigit() or (c == '.' and i + 1 < n and src[i + 1].isdigit()):
-            m = NUMBER_RE.match(src, i)
-            tokens.append(('number', m.group(0)))
-            i = m.end()
-            prev = 'x'
-            continue
-        m = WORD_RE.match(src, i)
-        if m:
-            tokens.append(('word', m.group(0)))
-            prev = m.group(0)
-            i = m.end()
-            continue
-        for op in MULTI_OPS:
-            if src.startswith(op, i):
-                tokens.append(('punct', op))
-                prev = op
-                i += len(op)
-                break
-        else:
-            tokens.append(('punct', c))
-            prev = c
-            i += 1
-    return tokens
-
-
-def minify_js(src):
-    """Collapse whitespace; comments are not allowed in minified regions."""
-    out = []
-    prev = None
-    for kind, text in tokenize_js(_strip_edges(src)):
-        if kind == 'ws':
-            continue
-        if kind == 'comment':
-            raise SystemExit(
-                'src/deck-workbench.js must not contain comments; keep them in '
-                'HIT-HTML.html (readable) instead: %r' % text[:40]
-            )
-        if _need_space(prev, text):
-            out.append(' ')
-        out.append(text)
-        prev = text
-    return ''.join(out)
+def minify_js(name):
+    """Minify a script with terser, the one step that needs Node."""
+    result = subprocess.run(['node', str(ROOT / 'tools' / 'minify_js.cjs'), str(ROOT / name)],
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if result.returncode:
+        raise SystemExit(result.stderr.decode('utf-8', 'replace').strip())
+    return result.stdout.decode('utf-8')
 
 
 CSS_TOKEN_RE = re.compile(
     r'(?P<ws>\s+)'
+    r'|(?P<comment>/\*.*?\*/)'
     r'|(?P<str>"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\')'
     r'|(?P<url>url\((?:[^()\\]|\\.|\([^()]*\))*\))'
     r'|(?P<other>.)',
@@ -238,6 +72,8 @@ def minify_css(src):
     prev = None
     for m in CSS_TOKEN_RE.finditer(_strip_edges(src)):
         kind, text = m.lastgroup, m.group(0)
+        if kind == 'comment':
+            continue
         if kind == 'ws':
             pending_ws = True
             continue
@@ -286,7 +122,7 @@ def build(html):
         parts = re.split(EDITABLE, body)
         if len(parts) != 5:
             raise SystemExit('CONFIG/NOTES regions in the deck script changed shape (expected 5 parts)')
-        engine = minify_js(_source(ENGINE_SOURCE))
+        engine = minify_js(ENGINE_SOURCE).replace('\n', newline)
         found.append(True)
         return (match.group(1) + ''.join(parts[:4])
                 + newline + engine + newline + match.group(3))

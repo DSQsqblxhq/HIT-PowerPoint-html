@@ -25,6 +25,9 @@ on:
   workflow_dispatch:
   workflow_call:
 
+permissions:
+  contents: read
+
 # A reusable call from release.yml and the direct push trigger must not cancel each
 # other: the caller is part of github.workflow, so each run gets its own group.
 concurrency:
@@ -42,7 +45,7 @@ jobs:
       matrix:
         powershell: [powershell.exe, pwsh.exe]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: ./.github/actions/setup-deck-env
         with:
