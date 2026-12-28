@@ -97,8 +97,10 @@ const until = async (condition, message, timeout = 20000) => {
     assert.equal(await session.page.evaluate(() => !!document.fullscreenElement), false, 'Homepage must not enter DOM fullscreen');
     return session;
   };
-  const quit = async (session, key) => {
-    session.process.stdin.write(key);
+  const quit = async (session, key, page) => {
+    // In a presentation window the key reaches the launcher through the page, which closes on the way.
+    if (page) await page.keyboard.press(key).catch(() => {});
+    else session.process.stdin.write(key);
     await until(() => session.closed, 'Quit key did not close the launcher: ' + session.logs, 10000);
     assert.equal(session.process.exitCode, 0, session.logs);
     assert.equal(session.browser.isConnected(), false, 'Every window of the owned browser must close');
@@ -161,6 +163,19 @@ const until = async (condition, message, timeout = 20000) => {
     await viewer.waitForFunction(() => document.documentElement.dataset.cover === 'light');
     assert.equal(await first.page.evaluate(() => document.documentElement.dataset.cover), 'light', 'T must switch the workbench');
     assert.ok(await viewer.evaluate(() => !!document.fullscreenElement), 'Switching the style must keep the audience fullscreen');
+    // The choice is written into the CMD, whichever window T was pressed in.
+    // Windows refuses to open the file at the very moment the launcher swaps it: look again then.
+    const storedStyle = file => {
+      try { return /<html lang="zh-CN" data-cover="([a-z]+)">/.exec(fs.readFileSync(file, 'utf8'))[1]; }
+      catch (error) { if (['EBUSY', 'EPERM'].includes(error.code)) return null; throw error; }
+    };
+    const toast = page => page.evaluate(() => document.querySelector('#toast.visible')?.textContent);
+    await until(async () => await toast(first.page) === '已保存到文件', 'The workbench must confirm that the style was saved');
+    assert.equal(storedStyle(single), 'light');
+    await viewer.bringToFront();
+    await viewer.keyboard.press('t');
+    await until(() => storedStyle(single) === 'red', 'T in the audience window must be saved too');
+    await first.page.bringToFront();
     await first.page.locator('#presenter-font-up').click();
     const font = await first.page.locator('#presenter-script').evaluate(e => getComputedStyle(e).getPropertyValue('--p-note-size'));
     assert.equal(first.context.pages().length, 2);
@@ -177,11 +192,13 @@ const until = async (condition, message, timeout = 20000) => {
     assert.equal(second.browser.isConnected(), true, 'Quitting one presentation must preserve another browser');
     assert.equal(second.closed, false);
     assert.equal(await second.page.title(), '哈工大 · 学术汇报 HTML 模板');
+    // The second browser shares no profile with the first one, like another computer.
+    assert.equal(await second.page.evaluate(() => document.documentElement.dataset.cover), 'red', 'Another browser must open the saved style');
     await quit(second, '\x1b');
     assert.equal(fs.existsSync(second.info.profile), false, 'Transient profile should be cleaned up');
     const third = await start('third', first.info.port);
     assert.equal(third.info.profile, first.info.profile, 'Normal relaunch should reuse presentation preferences');
-    assert.equal(await third.page.evaluate(() => document.documentElement.dataset.cover), 'tech', 'A relaunch must start in the style of the deck');
+    assert.equal(await third.page.evaluate(() => document.documentElement.dataset.cover), 'red', 'A relaunch must open the saved style');
     const thirdCDP = await third.context.newCDPSession(third.page);
     await thirdCDP.send('Browser.setPermission', {permission: {name: 'window-management'}, setting: 'granted', origin: new URL(third.info.url).origin});
     const thirdViewer = await openPresenter(third);
@@ -196,8 +213,8 @@ const until = async (condition, message, timeout = 20000) => {
     }
     await quit(third, '\x03');
     const fourth = await start('fourth', first.info.port);
-    await quit(fourth, 'q');
-    console.log('PASS managed browser: launch display, windowed homepage/workbench, automatic audience fullscreen after activation expiry, restored-bounds/fullscreen override, Q/Esc/Ctrl+C, isolated concurrent browsers and persistent preferences');
+    await quit(fourth, 'Escape', fourth.page);
+    console.log('PASS managed browser: launch display, windowed homepage/workbench, automatic audience fullscreen after activation expiry, restored-bounds/fullscreen override, Q/Esc/Ctrl+C in the terminal, Esc in the presentation, isolated concurrent browsers, persistent preferences and a style saved into the CMD');
   } finally {
     for (const session of sessions) {
       if (!session.closed) {

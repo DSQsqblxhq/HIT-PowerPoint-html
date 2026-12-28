@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const sourceFunctions = require('./source-functions.cjs');
 
 const html = fs.readFileSync(path.join(__dirname, '../HIT-HTML.html'), 'utf8');
-const bootstrap = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+const refresh = sourceFunctions.section('核对样式');
 const navigation = sourceFunctions('goTo');
 const withFont = (source, size) => source.replace(/(\.contents-item\{[^}]*font-size:)\d+px/, `$1${size}px`);
 const stale = withFont(html, 56), latest = withFont(html, 64);
@@ -61,7 +61,7 @@ function setup({protocol = 'https:', responseHtml = latest, ok = true, reject = 
     byId(id) { if (!controls.has(id)) controls.set(id, {}); return controls.get(id); },
     history: {state: {}, replaceState(state, title, hash) { location.href = new URL(hash, location.href).href; location.hash = hash; }},
   });
-  vm.runInNewContext(bootstrap+'\n'+navigation, context);
+  vm.runInNewContext(refresh+'\n'+navigation, context);
   return {styles, calls, events, timers, location, originalHref, dispatched, controls,
     navigate() { context.goTo(1); },
     advance() { now += 2000; }, hide(value) { hidden = value; }, release() { release(); },

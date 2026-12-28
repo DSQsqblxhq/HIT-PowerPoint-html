@@ -26,7 +26,7 @@
       <br>
       <b>科技版（默认）</b>
       <br>
-      <a href="https://dsqsqblxhq.github.io/HIT-PowerPoint-html/HIT-HTML.html">在线预览</a> · <a href="https://github.com/DSQsqblxhq/HIT-PowerPoint-html/releases/latest/download/HIT-HTML.html">下载 HTML</a>
+      <a href="https://dsqsqblxhq.github.io/HIT-PowerPoint-html/HIT-HTML.html">在线预览</a>
     </td>
     <td align="center" width="33%">
       <a href="https://dsqsqblxhq.github.io/HIT-PowerPoint-html/HIT-HTML.html?theme=light#/0">
@@ -35,7 +35,7 @@
       <br>
       <b>浅色版</b>
       <br>
-      <a href="https://dsqsqblxhq.github.io/HIT-PowerPoint-html/HIT-HTML.html?theme=light">在线预览</a> · <a href="https://github.com/DSQsqblxhq/HIT-PowerPoint-html/releases/latest/download/HIT-HTML-light.html">下载 HTML</a>
+      <a href="https://dsqsqblxhq.github.io/HIT-PowerPoint-html/HIT-HTML.html?theme=light">在线预览</a>
     </td>
     <td align="center" width="33%">
       <a href="https://dsqsqblxhq.github.io/HIT-PowerPoint-html/HIT-HTML.html?theme=red#/0">
@@ -44,7 +44,7 @@
       <br>
       <b>红色版</b>
       <br>
-      <a href="https://dsqsqblxhq.github.io/HIT-PowerPoint-html/HIT-HTML.html?theme=red">在线预览</a> · <a href="https://github.com/DSQsqblxhq/HIT-PowerPoint-html/releases/latest/download/HIT-HTML-red.html">下载 HTML</a>
+      <a href="https://dsqsqblxhq.github.io/HIT-PowerPoint-html/HIT-HTML.html?theme=red">在线预览</a>
     </td>
   </tr>
   <tr>
@@ -72,21 +72,28 @@
   </tr>
 </table>
 
-三种风格的页面和功能完全相同，只有外观不同。浅色版的内页与科技版一致，封面、目录和结束页改为白色底，适合打印和光线较亮的场地。
+三种风格都在同一个文件里：**[下载 HIT-HTML.html](https://github.com/DSQsqblxhq/HIT-PowerPoint-html/releases/latest/download/HIT-HTML.html)**。页面和功能完全相同，只有外观不同。浅色版的内页与科技版一致，封面、目录和结束页改为白色底，适合打印和光线较亮的场地。
 
-放映时按 `T` 可以依次切换三种风格，演讲者工作台和观众窗口同步变化。要固定用某一种，把文件第一行的 `data-cover` 改成 `tech`（科技版）、`light`（浅色版）或 `red`（红色版）。
+放映时按 `T` 依次切换，或直接点击提示条里的风格名称，演讲者工作台和观众窗口同步变化。选好的风格保存在文件里，关闭后重新打开，或把文件拷到别的电脑，都还是这种风格：
+
+| 打开方式 | 怎样保存 |
+| --- | --- |
+| [Windows 启动器](docs/WINDOWS_LAUNCHER.md) | 切换后自动保存；按 `Ctrl+S` 另存为新的 CMD，汇报一起存进去 |
+| 用浏览器直接打开 HTML，或在线预览 | 按 `Ctrl+S` 另存为新的 HTML；选中原文件则覆盖 |
+
+也可以用文本编辑器，把文件第一行的 `data-cover` 改成 `tech`（科技版）、`light`（浅色版）或 `red`（红色版）。
 
 旧版外观不再更新，仍可从 [v1.3.1](https://github.com/DSQsqblxhq/HIT-PowerPoint-html/releases/tag/v1.3.1) 下载。
 
 ## 快速开始
 
-1. 下载任意一种风格的 HTML，用新版 Edge / Chrome 打开，即可放映。
+1. 下载 [HIT-HTML.html](https://github.com/DSQsqblxhq/HIT-PowerPoint-html/releases/latest/download/HIT-HTML.html)，用新版 Edge / Chrome 打开，即可放映。
 2. 用文本编辑器修改标题、正文和讲稿，保存后刷新浏览器。
 3. 双屏放映时，将系统显示设为“扩展”，点击“演讲”，允许屏幕管理和弹窗：观众画面在副屏全屏，工作台留在原屏幕。
 
-**Windows 离线双屏**：下载 [HIT-HTML-local.cmd](https://github.com/DSQsqblxhq/HIT-PowerPoint-html/releases/latest/download/HIT-HTML-local.cmd)，把自己的 HTML 拖到它上面，观众画面即可在副屏自动全屏；直接双击则放映内置的科技版模板。所有风格共用这一个文件，无需联网、Python 或管理员权限，用法见 [Windows 启动器](docs/WINDOWS_LAUNCHER.md)。
+**Windows 离线双屏**：下载 [HIT-HTML-local.cmd](https://github.com/DSQsqblxhq/HIT-PowerPoint-html/releases/latest/download/HIT-HTML-local.cmd)，把自己的 HTML 拖到它上面，观众画面即可在副屏自动全屏；直接双击则放映内置模板。所有风格、所有汇报共用这一个文件，无需联网、Python 或管理员权限，用法见 [Windows 启动器](docs/WINDOWS_LAUNCHER.md)。
 
-常用快捷键：`←` / `→` 翻页，空格下一页，`F` 全屏，`G` 总览，`S` 演讲，`T` 切换风格。鼠标移至页面底部可显示控制栏。
+常用快捷键：`←` / `→` 翻页，空格下一页，`F` 全屏，`G` 总览，`S` 演讲，`T` 切换风格，`Ctrl+S` 按当前风格另存。滚轮也可以翻页，在演讲者工作台里同样有效。用 CMD 放映时，按 `Esc` 或 `Q` 结束放映。鼠标移至页面底部可显示控制栏。
 
 ## 页面与功能
 

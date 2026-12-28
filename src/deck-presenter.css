@@ -283,9 +283,6 @@ button.p-preview:hover:not(:disabled) {
   transition:none!important;
   transform:none!important
 }
-.p-preview-stage .blueprint-spin-ccw,.p-preview-stage .blueprint-spin-cw {
-  animation:none
-}
 .p-end {
   color:#718092;
   letter-spacing:1px;
@@ -444,6 +441,26 @@ button.p-preview:hover:not(:disabled) {
   min-width:160px;
   max-width:none;
   font-size:12px
+}
+/* 卡片较矮时排紧一些，翻页按钮不用滚动就能看到 */
+[data-card=timer] {
+  container-type:size
+}
+@container (height<=202px) {
+  .p-timer-body {
+    padding-block:8px
+  }
+  .p-time-label {
+    margin-bottom:0
+  }
+  .p-budget-row {
+    margin-top:0;
+    line-height:1.6
+  }
+  .p-timer-body progress {
+    margin:5px 0 7px
+  }
+  
 }
 /* 调整卡片大小的手柄 */
 .p-resize {

@@ -66,9 +66,13 @@ public static class HitLaunchWindow {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowLong(IntPtr window, int index);
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, uint message, IntPtr key, IntPtr data);
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] static extern bool AttachThreadInput(uint from, uint to, bool attach);
+    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
     public static long SourceWindow;
-    static IntPtr EnterDpi() { try { return SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { return IntPtr.Zero; } }
-    static void LeaveDpi(IntPtr old) { if (old != IntPtr.Zero) SetThreadDpiAwarenessContext(old); }
+    public static IntPtr EnterDpi() { try { return SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { return IntPtr.Zero; } }
+    public static void LeaveDpi(IntPtr old) { if (old != IntPtr.Zero) SetThreadDpiAwarenessContext(old); }
     public static int[] Capture(long[] candidates) {
         IntPtr old = EnterDpi();
         try {
@@ -136,6 +140,17 @@ public static class HitLaunchWindow {
             return new[] { r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top };
         } finally { LeaveDpi(old); }
     }
+    // Put one of our windows over the one in front and give it the keyboard. Windows allows that
+    // only while both share their input.
+    public static void BringOver(long handle) {
+        IntPtr window = new IntPtr(handle), front = GetForegroundWindow();
+        uint process, own = GetCurrentThreadId(), other = GetWindowThreadProcessId(front, out process);
+        Rect r;
+        if (GetWindowRect(front, out r)) SetWindowPos(window, IntPtr.Zero, r.Left + (r.Right - r.Left) / 4, r.Top + (r.Bottom - r.Top) / 6, 0, 0, 0x15);
+        bool shared = other != 0 && other != own && AttachThreadInput(own, other, true);
+        SetForegroundWindow(window);
+        if (shared) AttachThreadInput(own, other, false);
+    }
     public static bool RestoreWindowed(long handle, uint owner) {
         IntPtr window = new IntPtr(handle);
         uint actualOwner;
@@ -151,6 +166,34 @@ public static class HitLaunchWindow {
     $launchBounds = [HitLaunchWindow]::Capture([long[]]$sourceWindows)
     $launchSource = [HitLaunchWindow]::SourceWindow
 }
+# tools/package_local.py packs the built-in deck: its styles, scripts, drawings and presenter tools
+# are one gzip block on the last line, and a numbered comment stands in for each of them.
+$placeholder = '<!--HIT-(\d+)-->'
+$packedAssets = '\r?\n<!--HIT-GZIP:([A-Za-z0-9+/=]+)-->\s*\z'
+function Expand-Deck([string]$Deck) {
+    $packed = [regex]::Match($Deck, $packedAssets)
+    if ($packed.Success) {
+        $parts = @()
+        $gzip = $null
+        try {
+            $gzip = [System.IO.Compression.GZipStream]::new([System.IO.MemoryStream]::new([Convert]::FromBase64String($packed.Groups[1].Value)), [System.IO.Compression.CompressionMode]::Decompress)
+            $parts = [System.IO.StreamReader]::new($gzip, [System.Text.Encoding]::UTF8).ReadToEnd().Split([char]0)
+        } catch {
+            # Damaged: the comments then stay in the page, which is reported below.
+        } finally { if ($gzip) { $gzip.Dispose() } }
+        $Deck = [regex]::Replace($Deck.Substring(0, $packed.Index), $placeholder, [System.Text.RegularExpressions.MatchEvaluator]{
+            param($comment)
+            $number = [int]$comment.Groups[1].Value
+            if ($number -ge 1 -and $number -le $parts.Count) { $parts[$number - 1] } else { $comment.Value }
+        })
+    }
+    if ($Deck -match '<!--HIT-(\d|GZIP:)') {
+        # An edited comment (stray character, truncated payload) would otherwise silently lose the
+        # styles/scripts it stands for.
+        throw '内嵌资源标记不完整或已损坏，请恢复未被改动的 CMD，或重新下载完整的 HIT-HTML-local.cmd。'
+    }
+    return $Deck
+}
 function Read-Presentation {
     if ($DeckPath) {
         # Rethrow as plain text: the request loop reads an IOException as a closed connection.
@@ -160,23 +203,131 @@ function Read-Presentation {
     $source = [System.IO.File]::ReadAllText($SelfPath, [System.Text.Encoding]::UTF8)
     $match = [regex]::Match($source, '(?s)\r?\n<!-- === HIT HTML START === -->\r?\n(.*)\z')
     if (-not $match.Success) { throw '未找到内嵌 HTML，请重新下载完整的 HIT-HTML-local.cmd。' }
-    $html = [regex]::Replace($match.Groups[1].Value, '<!--HIT-GZIP:([A-Za-z0-9+/=]+)-->', [System.Text.RegularExpressions.MatchEvaluator]{
-        param($asset)
-        $assetStream = [System.IO.MemoryStream]::new([Convert]::FromBase64String($asset.Groups[1].Value), $false)
-        $assetGzip = [System.IO.Compression.GZipStream]::new($assetStream, [System.IO.Compression.CompressionMode]::Decompress)
-        $assetReader = [System.IO.StreamReader]::new($assetGzip, [System.Text.Encoding]::UTF8)
-        try { $assetReader.ReadToEnd() } finally {
-            $assetReader.Dispose()
-            $assetGzip.Dispose()
-            $assetStream.Dispose()
-        }
-    })
-    if ($html.Contains('<!--HIT-GZIP:')) {
-        # An edited marker (stray character, truncated payload) would otherwise render as a
-        # comment and silently lose the styles/scripts it stands for.
-        throw '内嵌资源标记不完整或已损坏，请恢复未被改动的 CMD，或重新下载完整的 HIT-HTML-local.cmd。'
+    return ,([System.Text.Encoding]::UTF8.GetBytes((Expand-Deck $match.Groups[1].Value)))
+}
+# Latin-1 maps every byte to one character: files can be edited as text while all other bytes are
+# written back unchanged.
+$latin1 = [System.Text.Encoding]::GetEncoding(28591)
+function Split-Launcher {
+    # This CMD in two parts: the launcher itself, and the deck built into it.
+    $text = $latin1.GetString([System.IO.File]::ReadAllBytes($SelfPath))
+    $marker = [regex]::Match($text, '\r?\n<!-- === HIT HTML START === -->\r?\n')
+    if (-not $marker.Success) { throw '未找到内嵌 HTML，请重新下载完整的 HIT-HTML-local.cmd。' }
+    $end = $marker.Index + $marker.Length
+    return $text.Substring(0, $end), $text.Substring($end)
+}
+function Compress-Deck([string]$Deck) {
+    # Pack a dropped HTML the way tools/package_local.py packs the built-in deck. Slides, CONFIG and
+    # NOTES stay as text. The parts are joined by a NUL character, which no real page contains.
+    if ($Deck.IndexOf([char]0) -ge 0) { return $Deck }
+    $parts = [System.Collections.Generic.List[string]]::new()
+    $putAside = {
+        param([string]$Text)
+        if ($Text.Length -lt 100) { return $Text }
+        $parts.Add($Text)
+        return '<!--HIT-{0}-->' -f $parts.Count
     }
-    return ,([System.Text.Encoding]::UTF8.GetBytes($html))
+    $page = [regex]::Replace($Deck, '<style\b[^>]*>[\s\S]*?</style>|<div class="controls"[\s\S]*?(?=<script>)|<svg\b[^>]*>[\s\S]*?</svg>|<script\b[^>]*>[\s\S]*?</script>', [System.Text.RegularExpressions.MatchEvaluator]{
+        param($match)
+        $text = $match.Value
+        if (-not $text.Contains('const CONFIG=') -or -not $text.Contains('const NOTES=')) { return & $putAside $text }
+        $pieces = [regex]::Split($text, '(/\*(?:(?!\*/)[\s\S])*\*/\r?\nconst CONFIG=.*?;\r?\n|/\*(?:(?!\*/)[\s\S])*\*/\r?\nconst NOTES=\[[\s\S]*?\r?\n\];)')
+        if ($pieces.Length -ne 5) { return $text }
+        return (& $putAside $pieces[0]) + $pieces[1] + (& $putAside $pieces[2]) + $pieces[3] + (& $putAside $pieces[4])
+    })
+    $buffer = [System.IO.MemoryStream]::new()
+    $gzip = [System.IO.Compression.GZipStream]::new($buffer, [System.IO.Compression.CompressionLevel]::Optimal)
+    $bytes = $latin1.GetBytes($parts -join [char]0)
+    try { $gzip.Write($bytes, 0, $bytes.Length) } finally { $gzip.Dispose() }
+    return $page + "`n<!--HIT-GZIP:" + [Convert]::ToBase64String($buffer.ToArray()) + "-->`n"
+}
+function Set-DeckStyle([string]$Deck, [string]$Style) {
+    $match = [regex]::Match($Deck, '(?i)<html\b[^>]*?\bdata-cover=["'']?([\w-]+)')
+    if (-not $match.Success) { throw '文件开头的 <html> 标签里没有 data-cover。' }
+    $value = $match.Groups[1]
+    return $Deck.Substring(0, $value.Index) + $Style + $Deck.Substring($value.Index + $value.Length)
+}
+function Write-DeckFile([string]$Path, [string]$Text) {
+    $bytes = $latin1.GetBytes($Text)
+    # Write a complete copy first and swap it in, so a failure never leaves half a deck.
+    $copy = $Path + '.hit.tmp'
+    try {
+        [System.IO.File]::WriteAllBytes($copy, $bytes)
+        if (-not [System.IO.File]::Exists($Path)) { [System.IO.File]::Move($copy, $Path); return }
+        try { [System.IO.File]::Replace($copy, $Path, [NullString]::Value, $true) }
+        catch {
+            # Another program has the file open, or the drive cannot swap files: overwrite it in
+            # place, without emptying it first.
+            $target = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Write, [System.IO.FileShare]::ReadWrite)
+            try {
+                $target.Write($bytes, 0, $bytes.Length)
+                $target.SetLength($bytes.Length)
+            } finally { $target.Dispose() }
+        }
+    } finally { [System.IO.File]::Delete($copy) }
+}
+function Save-PresentationStyle([string]$Style) {
+    # The style chosen with T lives in the deck itself, so it follows the file to any computer.
+    if ($DeckPath) {
+        $launcher = ''
+        $deck = $latin1.GetString([System.IO.File]::ReadAllBytes($DeckPath))
+    } else { $launcher, $deck = Split-Launcher }
+    $styled = Set-DeckStyle $deck $Style
+    if ($styled -cne $deck) { Write-DeckFile $(if ($DeckPath) { $DeckPath } else { $SelfPath }) ($launcher + $styled) }
+}
+function Select-SavePath([string]$Folder, [string]$Name) {
+    # Tests cannot answer a dialog: they name a folder instead.
+    if ($env:HIT_PRESENTATION_SAVE_FOLDER) { return Join-Path $env:HIT_PRESENTATION_SAVE_FOLDER $Name }
+    Add-Type -AssemblyName System.Windows.Forms
+    $helper = 'HitLaunchWindow' -as [type]
+    $dpi = if ($helper) { $helper::EnterDpi() }
+    $dialog = [System.Windows.Forms.SaveFileDialog]::new()
+    # The browser is in front. An invisible window that stays on top carries the dialog with it.
+    $owner = [System.Windows.Forms.Form]::new()
+    try {
+        $owner.FormBorderStyle = 'None'
+        $owner.StartPosition = 'Manual'
+        $owner.Size = [System.Drawing.Size]::new(1, 1)
+        $owner.Opacity = 0
+        $owner.ShowInTaskbar = $false
+        $owner.TopMost = $true
+        $owner.Show()
+        if ($helper) { $helper::BringOver($owner.Handle.ToInt64()) }
+        $dialog.Title = '另存为'
+        $dialog.Filter = '放映文件 (*.cmd)|*.cmd'
+        $dialog.InitialDirectory = $Folder
+        $dialog.FileName = $Name
+        while ($dialog.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) {
+            if ([System.IO.Path]::GetExtension($dialog.FileName) -eq '.cmd') { return $dialog.FileName }
+            # Another extension could overwrite the HTML with a CMD: ask again with the right one.
+            $dialog.FileName = [System.IO.Path]::GetFileName($dialog.FileName) + '.cmd'
+        }
+    } finally {
+        $dialog.Dispose()
+        $owner.Dispose()
+        if ($helper) { $helper::LeaveDpi($dpi) }
+    }
+}
+function Save-PresentationAs([string]$Style, [string]$Query) {
+    # A new CMD that presents this deck by double click. A dropped HTML takes the place of the
+    # built-in deck, so one file is enough on another computer.
+    $launcher, $deck = Split-Launcher
+    if ($DeckPath) { $deck = Compress-Deck ($latin1.GetString([System.IO.File]::ReadAllBytes($DeckPath))) }
+    $text = $launcher + (Set-DeckStyle $deck $Style)
+    # The page sends the names of the styles, the current one first: 汇报-科技版 becomes 汇报-红色版.
+    $names = @([Uri]::UnescapeDataString($Query).Split(',') | Where-Object { $_ })
+    $source = if ($DeckPath) { $DeckPath } else { $SelfPath }
+    $name = [System.IO.Path]::GetFileNameWithoutExtension($source)
+    if ($names) {
+        $name = $name -replace ('-(?:' + (($names | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')$'), ''
+        $name += '-' + $names[0]
+    }
+    foreach ($char in [System.IO.Path]::GetInvalidFileNameChars()) { $name = $name.Replace([string]$char, '') }
+    $path = Select-SavePath ([System.IO.Path]::GetDirectoryName($source)) ($name + '.cmd')
+    if (-not $path) { return }
+    Write-DeckFile $path $text
+    Write-Host ('已另存为：{0}' -f $path)
+    return [System.IO.Path]::GetFileName($path)
 }
 [void](Read-Presentation)
 $listener = $null
@@ -339,14 +490,14 @@ function New-PresentationErrorPage([string]$Reason) {
     $hint = if ($DeckPath) {
         '请确认拖入的 HTML 没有被移动或改名，也没有被其他程序占用。'
     } else {
-        '文件末尾的 HTML 区域可能保存不完整：请确认 <!--HIT-GZIP:...--> 注释与启动代码未被改动，并按 UTF-8 重新保存。'
+        '文件末尾的 HTML 区域可能保存不完整：请确认 <!--HIT-1--> 这样的注释、最后一行和启动代码未被改动，并按 UTF-8 重新保存。'
     }
     $body = @"
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>HIT 本地演示：页面读取失败</title>
 <style>body{margin:0;padding:48px;font:16px/1.7 "Microsoft YaHei",system-ui,sans-serif;color:#162b43;background:#f4f7fb}h1{font-size:22px;margin:0 0 12px}p{margin:0 0 10px}code{background:#e6eef8;padding:1px 5px;border-radius:3px}</style></head>
 <body><h1>页面读取失败，放映服务仍在运行</h1>
 <p>$([System.Net.WebUtility]::HtmlEncode($Reason))</p>
-<p>$hint</p>
+<p>$([System.Net.WebUtility]::HtmlEncode($hint))</p>
 <p>修复文件后按 F5 刷新即可恢复，无需重新启动或重新打开浏览器。</p></body></html>
 "@
     return [System.Text.Encoding]::UTF8.GetBytes($body)
@@ -379,14 +530,17 @@ try {
     Write-Host ''
     Write-Host 'HIT 本地演示已启动（无需联网）。'
     Write-Host $url
-    Write-Host '请保持此窗口打开；结束时按 Q 或 Esc，一并关闭放映窗口和本地服务。'
+    Write-Host '请保持此窗口打开；结束时在放映窗口或此窗口按 Q 或 Esc，一并关闭放映窗口和本地服务。'
     Write-Host '双屏：系统设为扩展 -> 点击演讲 -> 允许本机地址的屏幕管理权限。'
     if ($DeckPath) {
         Write-Host ('正在放映：{0}' -f $DeckPath)
+        Write-Host '切换风格：在放映页面或工作台按 T，选好的风格会保存到这份 HTML。'
+        Write-Host '另存：按 Ctrl+S，连同这份汇报存成一个新的 CMD，双击即可放映。'
         Write-Host '修改内容：用文本编辑器修改这份 HTML，按 UTF-8 保存后刷新。'
     } else {
         Write-Host '正在放映内置模板；放映自己的汇报：退出后把 HTML 文件拖到此 CMD 上。'
-        Write-Host '切换风格：在放映页面或工作台按 T，依次为科技版、浅色版、红色版。'
+        Write-Host '切换风格：在放映页面或工作台按 T，依次为科技版、浅色版、红色版，选好的风格会保存到此 CMD。'
+        Write-Host '另存：按 Ctrl+S，存成一个新的 CMD。'
         Write-Host '修改内容：编辑此 CMD 末尾的页面文字、CONFIG 和 NOTES，按 UTF-8 保存后刷新。'
     }
     if ($consoleInput) {
@@ -447,23 +601,55 @@ try {
             $stream.WriteTimeout = 5000
             $reader = [System.IO.StreamReader]::new($stream, [System.Text.Encoding]::ASCII, $false, 4096, $true)
             $line = $reader.ReadLine()
-            if (-not $line -or $line.Length -gt 2048 -or $line -notmatch '^(GET|HEAD) (/[^ ]*) HTTP/1\.[01]$') {
+            if (-not $line -or $line.Length -gt 2048 -or $line -notmatch '^(GET|HEAD|POST) (/[^ ]*) HTTP/1\.[01]$') {
                 Send-Response $stream 405 'Method Not Allowed' ([byte[]]@()) $false
                 continue
             }
             $headOnly = $Matches[1] -eq 'HEAD'
-            $requestPath = $Matches[2].Split('?')[0]
+            $posted = $Matches[1] -eq 'POST'
+            $requestPath, $query = $Matches[2] -split '\?', 2
             $headerLength = 0
             $hostAllowed = $false
+            $fromDeck = $false
             while ($null -ne ($line = $reader.ReadLine()) -and $line -ne '') {
                 $headerLength += $line.Length
                 if ($headerLength -gt 16384) { throw 'Request headers too large' }
                 if ($line -match '^Host:\s*(.+?)\s*$') {
                     $hostAllowed = $Matches[1] -in @("127.0.0.1:$boundPort", "localhost:$boundPort")
+                } elseif ($line -match '^Origin:\s*(.+?)\s*$') {
+                    # Browsers set this header themselves, so another site cannot pose as the deck.
+                    $fromDeck = $Matches[1] -in @("http://127.0.0.1:$boundPort", "http://localhost:$boundPort")
                 }
             }
             if (-not $hostAllowed) {
                 Send-Response $stream 400 'Bad Request' ([byte[]]@()) $headOnly
+            } elseif ($fromDeck -and $posted -and $requestPath -ceq '/quit') {
+                # Q or Esc in a presentation window does the same as in this terminal.
+                Send-Response $stream 204 'No Content' ([byte[]]@()) $false
+                break
+            } elseif ($posted) {
+                if (-not $fromDeck -or $requestPath -cnotmatch '^/(theme|save-as)/([a-z][a-z0-9-]{0,31})$') {
+                    Send-Response $stream 405 'Method Not Allowed' ([byte[]]@()) $false
+                    continue
+                }
+                $action, $style = $Matches[1], $Matches[2]
+                $saveError = $null
+                $savedName = $null
+                try {
+                    # The dialog holds up this loop; the pages are loaded already and go on by themselves.
+                    if ($action -eq 'theme') { Save-PresentationStyle $style }
+                    else { $savedName = Save-PresentationAs $style $query }
+                } catch { $saveError = $_.Exception.GetBaseException().Message }
+                if ($saveError) {
+                    Write-Host ''
+                    Write-Host '没能保存到文件，本次放映不受影响。'
+                    Write-Host $saveError
+                    Send-Response $stream 500 'Internal Server Error' ([byte[]]@()) $false
+                } elseif ($savedName) {
+                    Send-Response $stream 200 'OK' ([System.Text.Encoding]::UTF8.GetBytes($savedName)) $false
+                } else {
+                    Send-Response $stream 204 'No Content' ([byte[]]@()) $false
+                }
             } elseif ($requestPath -in @('/', '/HIT-HTML.html')) {
                 Send-Response $stream 200 'OK' (Read-Presentation) $headOnly
                 if (-not $headOnly) { $browserState.PageServed = $true }

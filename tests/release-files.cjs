@@ -1,4 +1,5 @@
-// Every download is built from the one committed deck, and the README offers exactly those files.
+// A release has two files, the committed deck and its Windows launcher. The README offers exactly
+// those, and shows every style that the deck contains.
 const assert = require('node:assert/strict');
 const {spawnSync} = require('node:child_process');
 const fs = require('node:fs');
@@ -6,29 +7,43 @@ const path = require('node:path');
 
 const root = path.join(__dirname, '..');
 const read = (...parts) => fs.readFileSync(path.join(root, ...parts), 'utf8');
+const dist = path.join(root, 'dist');
+
+// A file left by an earlier build must not reach the next release.
+fs.mkdirSync(dist, {recursive: true});
+fs.writeFileSync(path.join(dist, 'HIT-HTML-old.html'), '');
 const build = spawnSync(process.execPath, ['tools/python.cjs', 'tools/build_release.py'], {cwd: root, encoding: 'utf8'});
 assert.equal(build.status, 0, build.stderr || build.stdout);
 const files = [...build.stdout.matchAll(/^dist\/(\S+) \(\d+ bytes\)\r?$/gm)].map(([, name]) => name);
+assert.deepEqual(files, ['HIT-HTML.html', 'HIT-HTML-local.cmd'], 'a release is one HTML and one CMD');
+assert.deepEqual(fs.readdirSync(dist).filter((name) => name.startsWith('HIT-HTML')).sort(), [...files].sort(), 'dist/ must hold only the files of this release');
 const deck = read('HIT-HTML.html');
-
-// --- styles: one word apart, and each one also reachable with T and ?theme=... ---------
-const attribute = /(<html\b[^>]*\bdata-cover=")([a-z-]+)(")/;
-const neutral = (html) => html.replace(attribute, '$1$3');
-const themes = /const THEMES=\{([^}]*)\}/.exec(deck);
-assert.ok(themes, 'the first script of HIT-HTML.html must list the styles in THEMES');
-const styles = [];
-for (const name of files.filter((file) => file.endsWith('.html'))) {
-  const page = read('dist', name);
-  assert.equal(neutral(page), neutral(deck), `${name} must be HIT-HTML.html with another data-cover value`);
-  const style = attribute.exec(page)[2];
-  assert.ok(themes[1].split(',').some((entry) => entry.startsWith(`${style}:`)), `THEMES must offer ${style} for the T key and ?theme=`);
-  styles.push(style);
-}
-assert.equal(new Set(styles).size, styles.length, 'each style is published once');
 assert.equal(read('dist', 'HIT-HTML.html'), deck, 'dist/HIT-HTML.html must be the committed deck');
 
-// --- README links ---------------------------------------------------------------------
-const linked = new Set([...read('README.md').matchAll(/releases\/latest\/download\/([\w.-]+)/g)].map(([, name]) => name));
+// Growth is easy to miss: docs/DEVELOPMENT.md explains what keeps the files small. Raise a limit
+// only for something worth its size.
+for (const [name, limit] of [['HIT-HTML.html', 170], ['HIT-HTML-local.cmd', 112]]) {
+  const size = fs.statSync(path.join(dist, name)).size / 1024;
+  assert.ok(size < limit, `${name} has grown to ${size.toFixed(1)} KB, the limit is ${limit} KB`);
+}
+
+// --- styles -----------------------------------------------------------------------------
+const themes = /const THEMES=\{([^}]*)\}/.exec(deck);
+assert.ok(themes, 'the first script of HIT-HTML.html must list the styles in THEMES');
+const styles = themes[1].split(',').map((entry) => entry.split(':')[0]);
+const own = /<html\b[^>]*\bdata-cover="([a-z-]+)"/.exec(deck);
+assert.ok(own && styles.includes(own[1]), 'HIT-HTML.html must declare one of these styles as <html data-cover="...">');
+// The launcher accepts only such names when it saves a style.
+const accepted = /\^\/\(theme\|save-as\)\/\((.+?)\)\$/.exec(read('tools', 'local', 'Start-Presentation.ps1'));
+assert.ok(accepted, 'the launcher must check the name of a style before saving it');
+for (const style of styles) assert.match(style, new RegExp(`^${accepted[1]}$`), `the launcher cannot save the style ${style}`);
+
+// --- README links -----------------------------------------------------------------------
+const readme = read('README.md');
+const linked = new Set([...readme.matchAll(/releases\/latest\/download\/([\w.-]+)/g)].map(([, name]) => name));
 assert.deepEqual([...linked].sort(), [...files].sort(), 'README download links must match the files built for a release');
+for (const style of styles.filter((name) => name !== own[1])) {
+  assert.ok(readme.includes(`HIT-HTML.html?theme=${style}"`), `the README must link to a preview of ${style}`);
+}
 
 console.log(`release files OK: ${files.join(', ')} (styles: ${styles.join(', ')})`);

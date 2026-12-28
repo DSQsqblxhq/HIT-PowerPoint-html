@@ -1,5 +1,5 @@
 /*
- * HIT-HTML 的放映脚本：翻页、目录、切换风格、演讲者工作台和双屏同步。
+ * HIT-HTML 的放映脚本：翻页、目录、切换与保存风格、演讲者工作台和双屏同步。
  *
  * 运行 python tools/build_html.py，本文件压缩后写入 HIT-HTML.html 的最后一段脚本。
  * 注释和变量名只保留在这里，不会增加 HTML 的大小。
@@ -8,7 +8,8 @@
  *   THEMES              风格的取值和名称
  *   CONFIG、NOTES        章节配置和逐页讲稿
  *   stage、slides        画布和全部页面
- *   fileAudienceMarkup  双击打开本地文件时，用来写入观众窗口的整页 HTML；其他情况为空
+ *   pageMarkup          直接打开本地文件时的整页 HTML，用于观众窗口和另存；其他情况为空。
+ *                       开始时只到本脚本为止，后面的内容在“建立页面”一节补上
  *
  * 同一份页面按 role 充当三种窗口：
  *   deck       普通放映
@@ -278,16 +279,50 @@ function showControls() {
   }
 }
 
-/* ===== 切换风格 ===== */
-// 只改当前窗口的 data-cover 和网址参数，不改动文件。
-let themeTimer = 0;
+/* ===== 切换与保存风格 ===== */
+// 风格只记在文件里，就是第一行 <html> 标签的 data-cover；文件拷到哪台电脑，打开都是保存时的风格。
+//   按 T，或点击提示条里的名称   用启动器放映时，由启动器写回正在放映的文件；其他情况只切换显示
+//   按 Ctrl+S                    按当前风格另存：用启动器放映时存成 CMD，其他情况存成 HTML
+const servedByLauncher =
+  location.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(location.hostname);
+const saveShortcut = navigator.platform.startsWith('Mac') ? '⌘S' : 'Ctrl+S';
+// 一次只写一份，后一次等前一次写完，留在文件里的总是最后选的风格。
+let themeSave = Promise.resolve();
+const currentTheme = () => document.documentElement.dataset.cover;
 
+const themeButtons = Object.entries(THEMES).map(([theme, name]) => {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = name;
+  button.dataset.theme = theme;
+  button.onclick = () => switchTheme(theme);
+  return button;
+});
+byId('theme-switch').append(...themeButtons);
+markTheme();
+
+// 提示条和轻提示同在一行，整行居中。
+const notices = byId('notices');
+let toastTimer = 0;
+let barTimer = 0;
+let noticesPinned = false;
+notices.addEventListener('pointermove', hideNoticesLater);
+// 鼠标点过之后不留下焦点，否则接着按空格会再点一次按钮，而不是翻页。
+notices.addEventListener('mousedown', event => event.preventDefault());
+
+function markTheme() {
+  for (const button of themeButtons) {
+    button.setAttribute('aria-pressed', String(button.dataset.theme === currentTheme()));
+  }
+}
+
+// 只改当前窗口的 data-cover 和网址参数。
 function setTheme(theme) {
-  const root = document.documentElement;
-  if (!Object.hasOwn(THEMES, theme) || theme === root.dataset.cover) {
+  if (!Object.hasOwn(THEMES, theme) || theme === currentTheme()) {
     return;
   }
-  root.dataset.cover = theme;
+  document.documentElement.dataset.cover = theme;
+  markTheme();
   const url = new URL(location.href);
   url.searchParams.set('theme', theme);
   try {
@@ -295,29 +330,201 @@ function setTheme(theme) {
   } catch {}
 }
 
-// 按 T：换到下一种风格，并通知对方窗口。
-function switchTheme() {
+function hideToast() {
+  byId('toast').classList.remove('visible');
+  byId('toast').style.width = '';
+}
+
+// 轻提示先消失，提示条回到正中后再消失。鼠标在上面移动时重新计时；停在上面时两者一起消失，
+// 这样提示条不会在鼠标下移位，免得点错。
+function hideNoticesLater() {
+  clearTimeout(toastTimer);
+  clearTimeout(barTimer);
+  if (!noticesPinned) {
+    toastTimer = setTimeout(() => notices.matches(':hover') || hideToast(), 3400);
+    barTimer = setTimeout(() => {
+      hideToast();
+      byId('theme-switch').classList.remove('visible');
+    }, 4800);
+  }
+}
+
+function showThemePanel(pinned = false, messageOnly = false) {
+  // 总览会盖住整个页面，打开时要放进总览里，才看得见、点得到。
+  const overview = byId('overview-modal');
+  const host = overview.open ? overview : document.body;
+  if (notices.parentNode !== host) {
+    host.append(notices);
+  }
+  notices.classList.toggle('message-only', messageOnly);
+  byId('theme-switch').classList.add('visible');
+  noticesPinned = pinned;
+  hideNoticesLater();
+}
+
+// 轻提示：一句话，或一个“另存”按钮，或两者都有。messageOnly：与风格无关的话，不带提示条。
+function showToast(text, {offerSave = false, keepOpen = false, messageOnly = false} = {}) {
+  const toast = byId('toast');
+  const content = byId('toast-text');
+  const parts = [];
+  if (text) {
+    const message = document.createElement('span');
+    message.textContent = text;
+    parts.push(message);
+  }
+  if (offerSave) {
+    const button = document.createElement('button');
+    const shortcut = document.createElement('kbd');
+    button.type = 'button';
+    shortcut.textContent = saveShortcut;
+    button.append(`另存为${THEMES[currentTheme()]}`, shortcut);
+    button.onclick = saveDeck;
+    parts.push(button);
+  }
+  content.replaceChildren(...parts);
+  showThemePanel(keepOpen, messageOnly);
+  toast.classList.add('visible');
+  content.style.maxWidth = `${notices.clientWidth - byId('theme-switch').offsetWidth - 12}px`;
+  toast.style.width = `${Math.ceil(content.getBoundingClientRect().width)}px`;
+  byId('announcement').textContent = [
+    !messageOnly && `当前为${THEMES[currentTheme()]}`,
+    text,
+    offerSave && `按 ${saveShortcut} 另存`,
+  ]
+    .filter(Boolean)
+    .join('，');
+}
+
+// 按 T 换到下一种风格；点击提示条里的名称，直接换到那一种。
+function switchTheme(theme) {
   const names = Object.keys(THEMES);
-  const theme = names[(names.indexOf(document.documentElement.dataset.cover) + 1) % names.length];
-  const panel = byId('theme-switch');
-  setTheme(theme);
+  setTheme(theme ?? names[(names.indexOf(currentTheme()) + 1) % names.length]);
+  byId('announcement').textContent = `当前为${THEMES[currentTheme()]}`;
+  showThemePanel();
   if (role === 'audience') {
-    send('theme', {theme});
+    send('theme', {theme: currentTheme()});
   } else {
     sendState();
+    keepTheme();
   }
-  panel.replaceChildren(
-    ...names.map(name => {
-      const item = document.createElement('span');
-      item.textContent = THEMES[name];
-      item.setAttribute('aria-current', String(name === theme));
-      return item;
-    }),
-  );
-  panel.classList.add('visible');
-  clearTimeout(themeTimer);
-  themeTimer = setTimeout(() => panel.classList.remove('visible'), 1600);
-  byId('announcement').textContent = `已切换为${THEMES[theme]}`;
+}
+
+// 把文件内容里的 data-cover 换成指定的风格，其余内容一个字节都不变。
+async function withTheme(file, theme) {
+  // latin1 中一个字节就是一个字符，查到的位置就是字节位置。
+  const head = new TextDecoder('latin1').decode(await file.slice(0, 65536).arrayBuffer());
+  const match = /(<html\b[^>]*?\bdata-cover=["']?)([\w-]+)/i.exec(head);
+  const start = match.index + match[1].length;
+  return new Blob([file.slice(0, start), theme, file.slice(start + match[2].length)], {type: 'text/html'});
+}
+
+// 切换之后：用启动器放映时写回文件，其他情况提示另存。在观众窗口切换时不显示提示。
+function keepTheme(showResult = true) {
+  if (showResult && servedByLauncher) {
+    showToast('正在保存…');
+  }
+  themeSave = themeSave.then(async () => {
+    const theme = currentTheme();
+    const saved =
+      servedByLauncher &&
+      (await fetch('/theme/' + theme, {method: 'POST', keepalive: true}).then(
+        response => response.ok,
+        () => false,
+      ));
+    if (!showResult || theme !== currentTheme()) {
+      return;
+    }
+    if (saved) {
+      showToast('已保存到文件');
+    } else {
+      showToast(servedByLauncher ? '没能写进文件' : '', {offerSave: true});
+    }
+  });
+}
+
+// 窗口弹出前可能要等一会儿，期间再按 Ctrl+S 不会弹出第二个。
+let savingAs = false;
+
+function saveDeck() {
+  if (savingAs) {
+    return;
+  }
+  savingAs = true;
+  themeSave = themeSave
+    .then(saveDeckAs)
+    .then(showToast, () => showToast('没有保存'))
+    .finally(() => {
+      savingAs = false;
+      steppedBackAt = Date.now();
+    });
+}
+
+// 直接打开的本地文件读不到自己的源文件，另存的内容由 pageMarkup 还原，要与源文件逐字节相同：
+// 浏览器会把 <path/> 写成 <path></path>，这里改回来，注释、脚本和样式里的文字不动。
+// 注释的首尾写成 -{2}，免得 HTML 把这一行当成注释。
+const emptyShapes =
+  /<!-{2}[\s\S]*?-{2}>|<(script|style)\b[\s\S]*?<\/\1>|<(path|use|stop|rect|circle|ellipse|line|polyline|polygon|image|animate\w*|set|fe[A-Z]\w+)\b([^<>]*)><\/\2>/g;
+
+function sourceMarkup() {
+  return pageMarkup
+    .replace(/(<html\b[^>]*?) data-role="[a-z]+"/, '$1')
+    .replace(emptyShapes, (all, textBlock, shape, attributes) => (shape ? `<${shape}${attributes}/>` : all));
+}
+
+// 按当前风格另存，返回要显示的结果。
+async function saveDeckAs() {
+  const theme = currentTheme();
+  return (servedByLauncher && (await saveAsLauncher(theme))) || saveAsHtml(theme);
+}
+
+// 用启动器放映时，由启动器弹出系统的“另存为”窗口，存成双击就能放映的 CMD。
+// 旧版启动器没有这个功能，返回空，改为另存 HTML。
+async function saveAsLauncher(theme) {
+  // 第一个是当前风格的名称，用在新文件名里；后面的用来去掉原文件名里已有的风格名称。
+  const names = [THEMES[theme], ...Object.values(THEMES)].join();
+  showToast('请在弹出的窗口里选择保存位置', {keepOpen: true});
+  const response = await fetch(`/save-as/${theme}?${encodeURIComponent(names)}`, {method: 'POST'});
+  if (response.status === 500) {
+    return '没能保存，原因见终端窗口';
+  }
+  if (response.status === 204) {
+    return '没有保存';
+  }
+  return response.ok ? `已另存为 ${await response.text()}` : '';
+}
+
+function downloadPage(page, name) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(page);
+  link.download = name;
+  link.click();
+}
+
+async function saveAsHtml(theme) {
+  const styleNames = Object.values(THEMES).join('|');
+  const deckName = decodeURIComponent(location.pathname.split('/').pop())
+    .replace(/\.html?$/i, '')
+    .replace(new RegExp(`-(?:${styleNames})$`), '');
+  const suggestedName = `${deckName || 'HIT-HTML'}-${THEMES[theme]}.html`;
+  // 选中已有文件并确认替换后，浏览器会立刻清空它，所以先备好全部内容，再打开对话框。
+  const source = pageMarkup ? new Blob([sourceMarkup()]) : await (await fetch(location.pathname)).blob();
+  const page = await withTheme(source, theme);
+  if (!window.showSaveFilePicker) {
+    downloadPage(page, suggestedName);
+    return `已下载 ${suggestedName}`;
+  }
+  const handle = await showSaveFilePicker({
+    suggestedName,
+    types: [{description: 'HTML', accept: {'text/html': ['.html']}}],
+  });
+  try {
+    await page.stream().pipeTo(await handle.createWritable());
+  } catch {
+    // 选中的文件这时可能已被清空，至少给出一份完整的副本。
+    downloadPage(page, suggestedName);
+    return `没能写入，已改为下载 ${suggestedName}`;
+  }
+  return `已另存为 ${handle.name}`;
 }
 
 /* ===== 讲稿与计时 ===== */
@@ -591,6 +798,7 @@ function receive(message) {
       if (role === 'presenter') {
         setTheme(message.theme);
         sendState();
+        keepTheme(false);
       }
       break;
     case 'geometry':
@@ -731,6 +939,48 @@ function receive(message) {
 }
 
 /* ===== 建立页面 ===== */
+// 读到本脚本时，后面的内容还没有进入页面。等整页读完，把它们补进 pageMarkup：可能是使用者加的脚本，
+// 通常只有文件末尾的换行。
+if (pageMarkup) {
+  const deckScript = document.currentScript;
+  document.addEventListener('DOMContentLoaded', () => {
+    const rest = document.createRange();
+    rest.setStartAfter(deckScript);
+    rest.setEndAfter(document.body.lastChild);
+    const holder = document.implementation.createHTMLDocument('').body;
+    holder.append(rest.cloneContents());
+    const [, content, lineEnds] = /^([\s\S]*?)(\s*)$/.exec(holder.innerHTML);
+    // 最后 14 个字符是 body 和 html 的结束标签。
+    pageMarkup = pageMarkup.slice(0, -14) + content + pageMarkup.slice(-14) + lineEnds;
+  });
+}
+
+// 文字宽度，以一个汉字为 1，其他字符按 0.55 计。
+const textWidth = text => [...text].reduce((width, char) => width + (char > '\u2e7f' ? 1 : 0.55), 0);
+
+// 封面题目：10 个汉字以内排成一行，用大字号；更长的从 84px 起，超过两行时逐级缩小。
+document.querySelectorAll('.blueprint-cover h1').forEach(title => {
+  const isShort = !title.querySelector('br') && textWidth(title.textContent.trim()) <= 10;
+  title.classList.toggle('is-short', isShort);
+  for (let size = 84; !isShort && size > 48 && title.scrollHeight > title.clientHeight + 1; ) {
+    size -= 2;
+    title.style.fontSize = `${size}px`;
+  }
+});
+
+// 结束语超过 10 个字时整行缩小，与主楼保持距离。
+document.querySelectorAll('.closing-title').forEach(title => {
+  const scale = 1200 / title.offsetWidth;
+  if (scale < 1) {
+    title.style.fontSize = `${Math.floor(120 * scale)}px`;
+  }
+});
+
+// 目录页与章节过渡页共用 template#contents-art 中的底图。
+document.querySelectorAll('.blueprint-contents').forEach(slide => {
+  slide.prepend(byId('contents-art').content.cloneNode(true));
+});
+
 // 恢复上次的讲稿字号和卡片布局。
 if (savedSettings && typeof savedSettings === 'object') {
   if (Number.isFinite(savedSettings.fontSize)) {
@@ -765,15 +1015,11 @@ document.querySelectorAll('[data-chapter-name]').forEach(element => {
   }
 });
 
-// 目录：字号取决于章节数量和最长的章节名，汉字按 1、其他字符按 0.55 计宽；章节名里的空格优先折行。
+// 目录：字号取决于章节数量和最长的章节名；章节名里的空格优先折行。
 document.querySelectorAll('.contents-list').forEach(list => {
   const page = list.closest('.slide');
   const total = CONFIG.sections.length;
-  const longest = Math.max(
-    ...CONFIG.sections.map(chapter =>
-      [...chapter.title].reduce((width, char) => width + (char > '\u2e7f' ? 1 : 0.55), 0),
-    ),
-  );
+  const longest = Math.max(...CONFIG.sections.map(chapter => textWidth(chapter.title)));
   const size = Math.max(total > 5 ? 48 : 56, Math.min(80, Math.floor((1680 / total - 56) / longest)));
   CONFIG.sections.forEach((chapter, chapterIndex) => {
     const item = document.createElement('a');
@@ -934,6 +1180,9 @@ function buildPresenter() {
     option.textContent = `第 ${index + 1} 页 · ${slideTitle(index)}`;
     byId('presenter-slide').append(option);
   });
+  if (servedByLauncher) {
+    document.querySelector('.p-footer span').append(' · Q 结束放映');
+  }
   enableCardDragging();
   if ('ResizeObserver' in window) {
     const observer = new ResizeObserver(() => fitPreviews());
@@ -978,12 +1227,16 @@ function canArrangeCards() {
   return innerWidth > 900 && innerHeight > 640;
 }
 
-// 各卡片的默认位置和大小，按工作区的比例计算。
-const DEFAULT_LAYOUT = {
-  current: {x: 0, y: 0, w: 0.61, h: 0.64},
-  next: {x: 0.625, y: 0, w: 0.375, h: 0.37},
-  script: {x: 0.625, y: 0.39, w: 0.375, h: 0.61},
-  timer: {x: 0, y: 0.66, w: 0.61, h: 0.34},
+// 各卡片的默认位置和大小，按工作区的比例计算。计时卡片至少 TIMER_HEIGHT 高，放得下翻页按钮。
+const TIMER_HEIGHT = 170;
+const defaultLayout = height => {
+  const timer = Math.min(0.5, Math.max(0.34, TIMER_HEIGHT / height));
+  return {
+    current: {x: 0, y: 0, w: 0.61, h: 0.98 - timer},
+    next: {x: 0.625, y: 0, w: 0.375, h: 0.37},
+    script: {x: 0.625, y: 0.39, w: 0.375, h: 0.61},
+    timer: {x: 0, y: 1 - timer, w: 0.61, h: timer},
+  };
 };
 
 const clamp = (value, min, max) => Math.max(min, Math.min(value, max));
@@ -998,9 +1251,9 @@ function applyCardLayout() {
   }
   const {width, height} = workspace.getBoundingClientRect();
   cards.forEach(card => {
-    let place = cardLayout?.[card.dataset.card] || DEFAULT_LAYOUT[card.dataset.card];
+    let place = cardLayout?.[card.dataset.card];
     if (!place || !['x', 'y', 'w', 'h'].every(key => Number.isFinite(place[key]))) {
-      place = DEFAULT_LAYOUT[card.dataset.card];
+      place = defaultLayout(height)[card.dataset.card];
     }
     const cardWidth = clamp(place.w * width, Math.min(230, width), width);
     const cardHeight = clamp(place.h * height, Math.min(150, height), height);
@@ -1260,7 +1513,7 @@ function writeAudiencePage(popup) {
   const page = popup.document;
   page.open();
   popup.history.replaceState(null, '', roleUrl());
-  page.write(fileAudienceMarkup);
+  page.write(pageMarkup);
   page.close();
 }
 
@@ -1426,7 +1679,7 @@ async function openAudience() {
     if (!peerWindow || peerWindow.closed) {
       retireAudienceId();
       peerWindow = window.open(
-        fileAudienceMarkup ? 'about:blank' : roleUrl(),
+        pageMarkup ? 'about:blank' : roleUrl(),
         'hit-audience-' + session,
         `popup=yes,left=${box.left},top=${box.top},width=${box.width},height=${box.height}`,
       );
@@ -1436,7 +1689,7 @@ async function openAudience() {
         rememberRole(role);
       }
       setConnected(false);
-      if (peerWindow && fileAudienceMarkup) {
+      if (peerWindow && pageMarkup) {
         writeAudiencePage(peerWindow);
       }
     }
@@ -1724,7 +1977,7 @@ async function requestAudienceFullscreen() {
   fullscreenNotice = '正在请求副屏全屏…';
   showScreenStatus();
   try {
-    if (fileAudienceMarkup) {
+    if (pageMarkup) {
       const ready = reopenAudienceIfLost(popup);
       if (ready === null) {
         finishFullscreenRequest(
@@ -2311,6 +2564,50 @@ function endPresenting() {
   }
 }
 
+/* ===== 结束放映 ===== */
+// 用启动器放映时，在任何一个放映窗口按 Esc 或 Q，都和在终端里按一样：关闭全部放映窗口和本地服务。
+//   Esc  逐级退出：先关闭总览、退出全屏或工作台，回到普通窗口后再按才结束
+//   Q    直接结束
+// 演讲进行中（全屏或双屏）要连按两次，免得误触。
+const CONFIRM_MS = 3400;
+let quitAsked = {key: '', at: 0};
+let steppedBackAt = 0;
+// 由 fullscreenchange 更新。退出全屏时，fullscreenElement 比这个事件早一点变空，这段空档里的按键不能
+// 当成是在普通窗口按的。
+let pageFullscreen = false;
+
+function quitPresentation(key) {
+  const now = Date.now();
+  // 关闭总览或保存窗口、退出全屏或工作台时，多按的一下 Esc 不算。
+  if (key === 'Esc' && now - steppedBackAt < 800) {
+    return;
+  }
+  // 按 F11 的全屏不触发 fullscreenchange，要另外判断。
+  const talking = role !== 'deck' || pageFullscreen || matchMedia('(display-mode: fullscreen)').matches;
+  if (talking && (quitAsked.key !== key || now - quitAsked.at > CONFIRM_MS)) {
+    quitAsked = {key, at: now};
+    showToast(`再按一次 ${key} 结束放映`, {messageOnly: true});
+    return;
+  }
+  showToast('正在结束放映…', {messageOnly: true, keepOpen: true});
+  // 正在保存时，等它写完。
+  themeSave = themeSave.then(async () => {
+    const ended = await fetch('/quit', {method: 'POST'}).then(
+      response => response.ok,
+      () => true, // 服务已经停止
+    );
+    if (!ended) {
+      showToast('请在终端窗口按 Q 结束放映', {messageOnly: true});
+      return;
+    }
+    // 启动器会关闭它打开的窗口；手动打开的页面还在，要自己关闭。
+    setTimeout(
+      () => showToast('放映已结束，可以关闭这个页面', {messageOnly: true, keepOpen: true}),
+      3000,
+    );
+  });
+}
+
 /* ===== 幻灯片总览 ===== */
 let overviewBuilt = false;
 let focusBeforeOverview = null;
@@ -2369,6 +2666,7 @@ function closeOverview() {
   const modal = byId('overview-modal');
   if (modal.open) {
     modal.close();
+    steppedBackAt = Date.now();
     if (focusBeforeOverview?.isConnected) {
       focusBeforeOverview.focus();
     }
@@ -2479,7 +2777,12 @@ document.querySelector('.deck-viewport').addEventListener('dblclick', () => {
 });
 
 document.addEventListener('fullscreenchange', () => {
-  byId('fullscreen').textContent = document.fullscreenElement ? '退出全屏' : '全屏';
+  pageFullscreen = !!document.fullscreenElement;
+  // 网页全屏时按 Esc，由浏览器退出全屏，网页收不到这个按键。
+  if (!pageFullscreen) {
+    steppedBackAt = Date.now();
+  }
+  byId('fullscreen').textContent = pageFullscreen ? '退出全屏' : '全屏';
   if (role === 'audience') {
     send('fullscreen', {fullscreen: !!document.fullscreenElement});
   }
@@ -2487,6 +2790,19 @@ document.addEventListener('fullscreenchange', () => {
 });
 
 document.addEventListener('keydown', event => {
+  if (
+    (event.key === 's' || event.key === 'S') &&
+    (event.ctrlKey || event.metaKey) &&
+    !event.altKey &&
+    !event.shiftKey &&
+    role !== 'audience'
+  ) {
+    event.preventDefault();
+    if (!event.repeat) {
+      saveDeck();
+    }
+    return;
+  }
   if (
     (event.key === 't' || event.key === 'T') &&
     !event.altKey &&
@@ -2497,6 +2813,20 @@ document.addEventListener('keydown', event => {
     event.preventDefault();
     if (!event.repeat) {
       switchTheme();
+    }
+    return;
+  }
+  if (
+    servedByLauncher &&
+    (event.key === 'q' || event.key === 'Q') &&
+    !event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.target.closest('input,textarea,select,[contenteditable="true"]')
+  ) {
+    event.preventDefault();
+    if (!event.repeat) {
+      quitPresentation('Q');
     }
     return;
   }
@@ -2600,8 +2930,15 @@ document.addEventListener('keydown', event => {
       }
       break;
     case 'Escape':
+      // 按住不放会连续收到 Esc，只算第一次。
+      if (event.repeat) {
+        break;
+      }
       if (role === 'presenter') {
         endPresenting();
+        steppedBackAt = Date.now();
+      } else if (servedByLauncher) {
+        quitPresentation('Esc');
       } else {
         handled = false;
       }
@@ -2614,14 +2951,22 @@ document.addEventListener('keydown', event => {
   }
 });
 
+// 工作台里，鼠标在讲稿上时滚动讲稿，在其余地方翻页。窗口很小、工作台变成一长页时，滚轮用来滚动整页。
+function wheelScrolls(element) {
+  return (
+    !!element.closest('.p-script,select') ||
+    (!canArrangeCards() && presenterConsole.scrollHeight > presenterConsole.clientHeight)
+  );
+}
+
 document.addEventListener(
   'wheel',
   event => {
     if (
       byId('overview-modal').open ||
-      role === 'presenter' ||
+      (role === 'presenter' && wheelScrolls(event.target)) ||
       event.ctrlKey ||
-      event.target.closest('.controls')
+      event.target.closest('.controls,.notices')
     ) {
       return;
     }
@@ -2640,7 +2985,9 @@ document.addEventListener(
   'touchstart',
   event => {
     touchStart =
-      byId('overview-modal').open || role === 'presenter' || event.target.closest('.controls')
+      byId('overview-modal').open ||
+      role === 'presenter' ||
+      event.target.closest('.controls,.notices')
         ? null
         : event.touches.length === 1
           ? {x: event.touches[0].clientX, y: event.touches[0].clientY}
@@ -2678,6 +3025,63 @@ document.addEventListener('pointermove', event => {
     showControls();
   }
 });
+
+/* ===== 核对样式 ===== */
+// 在线页面在重新显示或翻页时核对样式，免得一直用着浏览器缓存里的旧样式。
+let checkingStyles = false;
+let stylesCheckedAt = 0;
+// 带上次响应的校验值去问，内容没变时服务器只回 304，翻页不会反复下载整份 HTML。
+let validators = {};
+
+async function refreshStyles() {
+  if (document.hidden || checkingStyles || Date.now() - stylesCheckedAt < 1000) {
+    return;
+  }
+  checkingStyles = true;
+  stylesCheckedAt = Date.now();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
+  try {
+    const url = new URL(location.href);
+    url.hash = '';
+    url.searchParams.set('hit-style-check', String(stylesCheckedAt));
+    const response = await fetch(url.href, {cache: 'no-store', signal: controller.signal, headers: validators});
+    const etag = response.headers.get('etag');
+    const modified = response.headers.get('last-modified');
+    if (etag) {
+      validators = {'If-None-Match': etag};
+    } else if (modified) {
+      validators = {'If-Modified-Since': modified};
+    }
+    if (!response.ok) {
+      return;
+    }
+    const fresh = new DOMParser().parseFromString(await response.text(), 'text/html');
+    const pairs = [...document.querySelectorAll('style[data-hit-style]')].map(style => [
+      style,
+      fresh.querySelector(`style[data-hit-style="${style.dataset.hitStyle}"]`),
+    ]);
+    if (pairs.length !== 2 || pairs.some(([, next]) => !next)) {
+      return;
+    }
+    for (const [style, next] of pairs) {
+      if (style.textContent !== next.textContent) {
+        style.textContent = next.textContent;
+      }
+    }
+  } catch {
+  } finally {
+    clearTimeout(timeout);
+    checkingStyles = false;
+  }
+}
+
+if (/^https?:$/.test(location.protocol)) {
+  for (const event of ['pageshow', 'focus', 'hashchange', 'hit-slidechange']) {
+    window.addEventListener(event, refreshStyles);
+  }
+  document.addEventListener('visibilitychange', refreshStyles);
+}
 
 /* ===== 窗口事件与启动 ===== */
 window.addEventListener('hashchange', () => goTo(pageFromHash(), false));
