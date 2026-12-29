@@ -10,7 +10,7 @@ const path = require('node:path');
 
 const template = path.join(__dirname, '..', 'HIT-HTML.html');
 
-// [placeholder in the template, text of the talk]
+// [placeholder in the template, text of the talk]. \u00a0 keeps a number and its unit on one line.
 const texts = [
   ['在此填写汇报题目', '冰为什么这么滑'],
   ['Enter Your Presentation Title Here', 'Why Is Ice So Slippery?'],
@@ -25,43 +25,42 @@ const texts = [
   ["title:'总结展望'", "title:'主要结论'"],
 
   // 04
-  ['围绕［研究对象］的关键现象，分析现有方法的适用边界，', '围绕冰面的摩擦现象，比较三种解释各自的适用范围，'],
-  ['明确本项目拟揭示的作用机理与核心科学问题。', '弄清冰为什么滑，以及温度怎样改变它。'],
-  ['关键科学问题一：［作用机理］', '问题一：表面的水从哪里来'],
-  ['说明［关键因素］如何影响［目标现象］，提炼<strong>需要验证的科学假设</strong>。', '低于 0 ℃ 时，冰面上<strong>仍有能流动的水分子</strong>。'],
-  ['关键科学问题二：［调控规律］', '问题二：温度怎样改变摩擦'],
-  ['明确［变量关系］与［约束条件］，建立<strong>可解释、可检验的研究目标</strong>。', '逐点测量摩擦系数，找到<strong>冰面最滑的温度</strong>。'],
-  ['现象观察<br>问题凝练', '站着不动<br>脚下也滑'],
-  ['理论分析<br>建立研究假设', '比较三种解释<br>提出假设'],
-  ['实验验证<br>明确适用边界', '改变温度<br>测量摩擦'],
-  ['在此概括两个科学问题之间的联系与研究重点', '先弄清水的来源，再解释温度的影响'],
+  ['围绕[研究对象]的关键现象，<strong>提出两个相互关联的科学问题</strong>', '冰面很滑，<strong>但水从哪里来、温度怎样起作用，说法不一</strong>'],
+  ['[现有理论]能够说明[规律]，<br><strong>但不能解释[关键现象]</strong>', '−30\u00a0℃ 仍能滑冰，<br><strong>压力融化解释不了</strong>'],
+  ['<h3>[作用机理]</h3><p>说明[关键因素]如何影响<br>[目标现象]，写出<br><strong>需要验证的科学假设</strong></p>',
+    '<h3>表面的水从哪里来</h3><p>压力融化、摩擦生热、<br>表面预融，<strong>三种解释<br>适用的条件不同</strong></p>'],
+  ['<h3>[调控规律]</h3><p>说明[变量关系]<br>与[约束条件]，写出<br><strong>可以检验的研究目标</strong></p>',
+    '<h3>温度怎样改变摩擦</h3><p>逐个温度测量摩擦系数，<br><strong>找出冰面最滑的温度</strong></p>'],
+  ['科学假说：[用一句话写出要验证的假说]', '科学假说：冰面本来就有一层能流动的水分子，温度改变它的流动性'],
 
   // 05
-  ['针对［现有方法的不足］，设计研究方法与验证实验，', '针对三种解释各自的不足，设计变温滑动实验，'],
-  ['建立研究对象、关键变量和评价结果之间的联系。', '建立冰面温度和摩擦系数之间的联系。'],
-  ['引入<strong>［关键变量］</strong>，控制［主要干扰因素］', '只改<strong>冰面温度</strong>，其余条件不变'],
-  ['在此概括方法需要实现的目标', '从 0 ℃ 降到 −100 ℃，逐点测量'],
-  ['输入与表征：［关键特征］', '计算每个温度下的摩擦系数'],
-  ['分析与验证：［评价指标］', '连成曲线，找到最低点'],
-  ['目标一：［揭示机理］', '解释静止也滑'],
-  ['目标二：［验证方法］', '找到最滑温度'],
-  ['目标三：［明确边界］', '说明适用范围'],
+  ['<small>与假设不符时，修正条件重做</small>针对[现有方法的不足]，<strong>分三步建立变量与结果的联系</strong>', '<small>曲线对不上时，换条件重测</small>只改变冰面温度，<strong>分三步找出摩擦最小的一点</strong>'],
+  ['采集[观测数据]', '记录摩擦力和压力'],
+  ['<li>[样品]</li><li>[加载]</li><li>[记录]</li>', '<li>制冰</li><li>加载</li><li>滑动</li>'],
+  ['目标：[揭示机理]', '目标：算出摩擦系数'],
+  ['引入[关键变量]', '只改温度，其余条件不变'],
+  ['<li>[假设]</li><li>[模型]</li><li>[控制]</li>', '<li>降温</li><li>恒温</li><li>重复</li>'],
+  ['目标：[验证方法]', '目标：排除其他因素'],
+  ['比较[评价指标]', '连成曲线，读出最低点'],
+  ['<li>[拟合]</li><li>[对照]</li><li>[边界]</li>', '<li>作图</li><li>拟合</li><li>比较</li>'],
+  ['目标：[明确边界]', '目标：找到最滑温度'],
+  ['预期成果：[用一句话写出三步完成后得到什么]', '预期成果：得到温度与摩擦的完整曲线，判断哪种解释成立'],
   [
-    '【技术路线】结合上下两层图示，依次说明输入、核心方法与验证方案。\\n\\n【研究目标】明确每项研究任务对应的评价标准与预期结果。',
+    '【技术路线】按三步说明：数据从哪里来，方法怎样设计，结果怎样验证。与假设不符时，沿虚线回到第一步。\\n\\n【研究目标】明确每一步对应的评价标准与预期结果。',
     '【先说做法】只改冰面温度，其余条件都不变。\\n\\n【再说读图】每降一次温度滑一次，把各点连起来，就是下一页的曲线。',
   ],
 
   // 06
-  ['围绕［研究目标］开展前期实验，分析观测现象与定量结果，', '钢球在冰面上滑动，温度从 −100 ℃ 升到 0 ℃，'],
-  ['说明科学假设的依据及尚需验证的问题。', '摩擦系数先降后升，在 −7 ℃ 附近最小。'],
-  ['在此说明［现有结果］尚未解决的<strong>关键限制与验证需求</strong>', '压力融化解释不了<strong>−30 ℃ 仍能滑冰</strong>，摩擦生热解释不了<strong>站着不动也滑</strong>'],
-  ['（a）［研究机理］<br>说明关键关系与假设', '更冷<br>水分子不易移动'],
-  ['（b）［方法设计］<br><strong>突出核心设计依据</strong>', '−7 ℃ 附近<br><strong>摩擦最小</strong>'],
-  ['（c）［实验对象］<br>注明条件与数据来源', '更暖<br>冰变软，钢球下陷'],
-  ['（d）［定量结果］<br>标明指标与对比条件', '速滑馆<br>冰面温度也是 −7 ℃'],
-  ['（e）［验证分析］<br>解释结果与适用边界', '趋势依据<br>Weber 等，2018'],
-  ['在此填写由图中证据直接支持的主要发现', '温度改变水分子的流动性，也就改变了摩擦'],
-  ['研究基础：［用一句话说明前期结果对本项目的支撑］', '结论：冰面本来就有一层能流动的水分子，所以冰是滑的'],
+  ['[用一句话写出主图说明的结论]，<strong>为科学假设提供依据</strong>', '摩擦系数先降后升，<strong>在 −7\u00a0℃ 附近最小</strong>'],
+  ['<h3>关键证据</h3>', '<h3>冰面温度与摩擦系数</h3>'],
+  ['[样品与条件]，发表于[期刊，年份]', '示意图，趋势依据 Weber 等，2018'],
+  ['<figcaption>[对照或重复实验]</figcaption>', '<figcaption>−100\u00a0℃ 的冰面</figcaption>'],
+  ['<figcaption>[机理示意]</figcaption>', '<figcaption>接近 0\u00a0℃ 的冰面</figcaption>'],
+  ['<h3>主要发现</h3><p>[图中的现象或趋势]，<br>标明<strong>指标与对比条件</strong></p>', '<h3>最低点</h3><p>在 −7\u00a0℃ 附近，<br><strong>与速滑馆的冰温一致</strong></p>'],
+  ['<h3>对照验证</h3><p>[对照或重复实验]<br>得到相同趋势</p>', '<h3>更冷</h3><p>水分子不易移动，<br>摩擦变大</p>'],
+  ['<h3>机理解释</h3><p>说明证据怎样支持<br>[科学假设]</p>', '<h3>更暖</h3><p>冰变软，钢球下陷，<br>摩擦也变大</p>'],
+  ['已经证明：[现象或规律]', '已经证明：冰面不是越暖越滑'],
+  ['尚待解决：[本项目的问题]', '尚待解决：滑动时水层怎样形成'],
 ];
 
 // --- figures ----------------------------------------------------------------------------
@@ -70,13 +69,19 @@ const colors = `
 .example-figure{--line:#02429b;--ink:#162b43;--note:#4c6488;--bar:#1a6be0;--ice:#1fb6e8;--mark:#f39a1e;--paper:#f3f8fe}
 [data-cover=red] .example-figure{--line:#a5121a;--ink:#2d1a1a;--note:#7a4f4c;--bar:#b5161c;--ice:#e2783c;--mark:#e0a02c;--paper:#fdf6f4}`;
 
+// Every figure is drawn at the size of its place on the page, so text in it has the sizes of the page:
+// 28 for notes, 36 for names, 88 for the one number that matters.
 // `description` is what a screen reader says, like the alt text of a photo in the same place.
-const figure = (width, height, description, content) =>
+const figure = (width, height, description, content, paper = true) =>
   `<svg xmlns="http://www.w3.org/2000/svg" class="example-figure" role="img" aria-label="${description}" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid slice">`
-  + `<path fill="var(--paper)" d="M0 0h${width}v${height}H0z"/>${content}</svg>`;
+  + `${paper ? `<path fill="var(--paper)" d="M0 0h${width}v${height}H0z"/>` : ''}${content}</svg>`;
 
-const label = (x, y, size, content, {color = 'note', anchor = 'middle', bold = false} = {}) =>
-  `<text x="${x}" y="${y}" font-size="${size}" font-weight="${bold ? 700 : 400}" text-anchor="${anchor}" fill="var(--${color})">${content}</text>`;
+const note = (x, y, content, anchor = 'middle') =>
+  `<text x="${x}" y="${y}" font-size="28" text-anchor="${anchor}" fill="var(--note)">${content}</text>`;
+const name = (x, y, content, anchor = 'middle') =>
+  `<text x="${x}" y="${y}" font-size="36" font-weight="700" text-anchor="${anchor}" fill="var(--ink)">${content}</text>`;
+const big = (x, y, content, {anchor = 'end', color = 'line'} = {}) =>
+  `<text x="${x}" y="${y}" font-size="88" font-weight="700" text-anchor="${anchor}" fill="var(--${color})">${content}</text>`;
 
 const line = (d, {color = 'line', width = 4} = {}) =>
   `<path fill="none" stroke="var(--${color})" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" d="${d}"/>`;
@@ -117,71 +122,68 @@ const curve = (id, left, right, base, top) => {
   };
 };
 
-const skate = () => figure(624, 345, '冰刀在冰面上滑动，两者之间有一层水',
-  ice(30, 600, 240, 105) + surface(20, 604, 239) + water(120, 404, 227)
-  + '<g transform="translate(0 44)"><path fill="var(--line)" d="M128 28q0-10 10-10h92q11 0 14 11l9 31q3 9 13 10l92 11q52 6 60 29H128zM118 116h306v12H118zM168 126h26v36h-26zM350 126h26v36h-26z"/>'
+const skate = () => figure(556, 371, '冰刀在零下 30 ℃ 的冰面上滑动，两者之间有一层水',
+  ice(3, 556, 270, 101) + surface(0, 556, 269) + water(76, 420, 258)
+  + '<g transform="translate(-50 76)"><path fill="var(--line)" d="M128 28q0-10 10-10h92q11 0 14 11l9 31q3 9 13 10l92 11q52 6 60 29H128zM118 116h306v12H118zM168 126h26v36h-26zM350 126h26v36h-26z"/>'
   + line('M108 165H410q46 0 60-30', {width: 11}) + '</g>'
-  + arrow(500, 136, 76) + label(538, 96, 28, '滑行', {color: 'ink', bold: true}) + label(520, 224, 24, '水层'));
+  + name(462, 92, '−30 ℃') + arrow(412, 138, 100) + note(484, 252, '水层'));
 
 const explanations = () => {
-  const scene = (x, name, year, content) =>
-    ice(x + 10, x + 184, 210, 72) + surface(x, x + 188, 209) + `<g transform="translate(0 40)">${content}</g>`
-    + label(x + 94, 70, 28, name, {color: 'ink', bold: true}) + label(x + 94, 318, 24, year);
-  return figure(624, 345, '三种解释：压力融化、摩擦生热和表面预融',
-    scene(18, '压力融化', 1886, '<path fill="var(--line)" d="M84 118h56v48H84z"/>' + line('M112 74v32m-14-13l14 13l14-13', {color: 'mark', width: 7}))
-    + scene(218, '摩擦生热', 1939, '<circle cx="288" cy="139" r="28" fill="var(--line)"/>' + arrow(330, 139, 48))
-    + scene(418, '表面预融', 1850, water(432, 598, 154) + star(484, 82)));
+  const scene = (x, title, content) =>
+    ice(x + 5, x + 128, 210, 86) + surface(x, x + 128, 209) + content(x + 64) + note(x + 64, 52, title);
+  return figure(444, 296, '三种解释：压力融化、摩擦生热和表面预融',
+    scene(12, '压力融化', x => `<path fill="var(--line)" d="M${x - 30} 157h60v50h-60z"/>` + line(`M${x} 84v52m-18-18l18 18l18-18`, {color: 'mark', width: 7}))
+    + scene(158, '摩擦生热', x => `<circle cx="${x - 28}" cy="178" r="29" fill="var(--line)"/>` + arrow(x + 12, 178, 44))
+    + scene(304, '表面预融', x => water(x - 58, x + 62, 196) + star(x - 34, 106, 1.2)));
 };
 
-const ball = () => figure(457, 237, '钢球滑过冰面',
-  ice(24, 440, 162, 75) + surface(16, 442, 161) + '<circle cx="150" cy="119" r="40" fill="var(--line)"/>'
-  + arrow(212, 119, 96) + label(386, 128, 28, '钢球', {color: 'ink', bold: true}));
+const unknown = () => figure(444, 296, '还不知道摩擦系数怎样随温度变化',
+  line('M52 34V236H414', {width: 4}) + `<path fill="none" stroke="var(--bar)" stroke-width="7" stroke-linecap="round" stroke-dasharray="1 19" d="M80 66C130 150 220 200 312 206S384 180 398 158"/>`
+  + big(262, 154, '?', {anchor: 'middle', color: 'mark'}) + note(68, 48, '摩擦', 'start') + note(414, 276, '温度', 'end'));
 
-const trace = () => {
-  const y = step => 182 - 96 * (1 - Math.exp(-step / 3)) + 9 * Math.sin(step * 1.9) + 6 * Math.sin(step * 3.7);
-  return figure(341, 237, '摩擦力随时间变化的示意曲线',
-    line('M34 30V198H320', {width: 3}) + line(`M${every(10, 40, 301, (x, step) => `${step ? 'L' : ''}${x} ${y(step).toFixed(0)}`)}`, {color: 'bar', width: 5})
-    + label(314, 184, 24, '时间', {anchor: 'end'}) + label(46, 42, 24, '摩擦力', {anchor: 'start'}));
-};
+const ball = () => figure(556, 371, '钢球滑过冰面',
+  ice(3, 556, 270, 101) + surface(0, 556, 269) + '<circle cx="178" cy="205" r="62" fill="var(--line)"/>'
+  + arrow(276, 205, 140) + name(178, 110, '钢球') + name(346, 160, '滑动'));
 
-const cooling = () => figure(796, 177, '冰面温度从 0 ℃ 逐步降到零下 100 ℃',
-  every(136, 60, 741, (x, step) => ice(x - 30, x + 34, 40, 60, step < 2 ? 'ice' : 'bar')
-    + label(x, 140, 26, step ? `−${step * 20}` : '0 ℃')
-    + (step < 5 ? line(`M${x + 50} 70h34m-10-10l10 10l-10 10`, {color: 'mark', width: 5}) : '')));
-
-const coefficient = () => figure(570, 258, '摩擦系数等于摩擦力除以压力',
-  '<text x="118" y="158" font-size="96" font-weight="700" font-style="italic" font-family="Georgia,Times New Roman,serif" text-anchor="middle" fill="var(--line)">μ</text>'
-  + label(196, 144, 52, '=') + label(382, 114, 34, '摩擦力', {color: 'ink', bold: true})
-  + '<path stroke="var(--line)" stroke-width="4" d="M286 132H478"/>' + label(382, 176, 34, '压力', {color: 'ink', bold: true}));
+const cooling = () => figure(556, 371, '冰面温度从 0 ℃ 逐步降到零下 100 ℃',
+  name(278, 100, '每次降 20 ℃') + arrow(62, 146, 432)
+  + every(84, 68, 500, (x, step) => ice(x - 24, x + 30, 200, 84, step < 2 ? 'ice' : 'bar') + note(x, 326, step ? `−${step * 20}` : '0')));
 
 const minimum = () => {
-  const {drawing, lowest: {x, y}} = curve('example-minimum', 40, 532, 216, 40);
-  return figure(570, 258, '摩擦系数在零下 7 ℃ 附近最小',
-    drawing + `<path stroke="var(--line)" stroke-width="4" d="M${x} ${(y - 6).toFixed(1)}V126"/>` + star(x - 22, 82, 0.8)
-    + label(x - 36, 122, 34, '−7 ℃', {color: 'line', anchor: 'end', bold: true}));
+  const {drawing, lowest: {x, y}} = curve('example-minimum', 38, 518, 326, 54);
+  return figure(556, 371, '摩擦系数在零下 7 ℃ 附近最小',
+    drawing + `<path stroke="var(--line)" stroke-width="4" d="M${x} ${(y - 6).toFixed(1)}V176"/>` + star(x - 28, 116) + name(x - 44, 156, '最低点', 'end'));
 };
 
 const result = () => {
-  const {drawing, lowest: {x, y}} = curve('example-result', 40, 722, 436, 84);
+  const {drawing, lowest: {x, y}} = curve('example-result', 70, 730, 398, 88);
   const ticks = [-100, -80, -60, -40, -20, 0].map(celsius =>
-    label((40 + (celsius + 100) * 6.82).toFixed(1), 472, 26, celsius ? `−${-celsius}` : '0 ℃', {anchor: {'-100': 'start', 0: 'end'}[celsius]}));
-  return figure(762, 524, '示意图：冰面温度从零下 100 ℃ 升高时摩擦系数下降，在零下 7 ℃ 附近最小，接近 0 ℃ 时又升高',
-    drawing + ticks.join('') + `<path stroke="var(--line)" stroke-width="4" d="M${x} ${(y - 6).toFixed(1)}V212"/>` + star(x - 28, 160)
-    + label(x - 42, 206, 46, '−7 ℃', {color: 'line', anchor: 'end', bold: true}) + label(x - 42, 246, 28, '摩擦最小', {color: 'ink', anchor: 'end'})
-    + label(40, 52, 28, '摩擦系数', {color: 'ink', anchor: 'start', bold: true}) + label(722, 52, 22, '示意图', {anchor: 'end'})
-    + label(381, 505, 26, '冰面温度'));
+    note((70 + (celsius + 100) * 6.6).toFixed(1), 440, celsius ? `−${-celsius}` : '0 ℃'));
+  return figure(768, 512, '示意图：冰面温度从零下 100 ℃ 升高时摩擦系数下降，在零下 7 ℃ 附近最小，接近 0 ℃ 时又升高',
+    drawing + ticks.join('') + `<path stroke="var(--line)" stroke-width="4" d="M${x} ${(y - 6).toFixed(1)}V200"/>` + star(x - 42, 108, 1.5)
+    + big(x - 62, 184, '−7 ℃') + name(38, 58, '摩擦系数', 'start') + note(400, 484, '冰面温度'), false);
 };
+
+// Two causes next to the curve: molecules held in place, and a ball that sinks into soft ice.
+const cold = () => figure(350, 233, '零下 100 ℃：冰面的水分子排得整齐，不易移动',
+  ice(7, 350, 170, 63, 'bar') + surface(0, 350, 169)
+  + [0, 1].map(row => every(28, 24 + row * 14, 340, x => `<circle cx="${x}" cy="${154 - row * 24}" r="8" fill="var(--bar)"/>`)).join('')
+  + note(175, 74, '水分子'));
+const warm = () => figure(350, 233, '接近 0 ℃：冰变软，钢球陷进冰面',
+  ice(7, 350, 170, 63) + `<path fill="var(--paper)" d="M96 168A80 60 0 0 0 254 168z"/>` + line('M0 169H96A80 60 0 0 0 254 169H350')
+  + '<circle cx="175" cy="162" r="50" fill="var(--line)"/>' + note(175, 74, '钢球'));
 
 // The image placeholders, by the first part of their label.
 const figures = {
   研究对象与关键现象: skate,
-  已有方法与局限: explanations,
-  研究场景: ball,
-  观测数据: trace,
+  问题一的现象或原理: explanations,
+  问题二的现象或原理: unknown,
+  研究场景与观测数据: ball,
   核心方法框架: cooling,
-  关键特征提取: coefficient,
   模型分析与验证: minimum,
-  核心实验结果或组合图: result,
+  核心实验结果: result,
+  对照或重复实验: cold,
+  机理示意: warm,
 };
 
 function exampleDeck() {
@@ -192,9 +194,9 @@ function exampleDeck() {
     else unmatched.push(placeholder);
   };
   for (const [placeholder, text] of texts) fill(placeholder, text);
-  for (const [name, draw] of Object.entries(figures)) {
-    const slot = new RegExp(`<div class="nsfc-image" role="img" aria-label="${name}图片占位">.*?</div>`).exec(html);
-    fill(slot ? slot[0] : `${name}图片占位`, `<div class="nsfc-image">${draw()}</div>`);
+  for (const [label, draw] of Object.entries(figures)) {
+    const slot = new RegExp(`<div class="nsfc-image" role="img" aria-label="${label}图片占位">.*?</div>`).exec(html);
+    fill(slot ? slot[0] : `${label}图片占位`, `<div class="nsfc-image">${draw()}</div>`);
   }
   fill('</head>', `<style>${colors}</style></head>`);
   if (unmatched.length) {

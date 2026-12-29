@@ -273,7 +273,10 @@ function goTo(index, updateHash = true, broadcast = true, restartPageTimer = tru
   }
   updateClock();
   if (updateHash && location.hash !== '#/' + currentIndex) {
-    history.replaceState(history.state, '', '#/' + currentIndex);
+    // 嵌在别的网页里预览时，浏览器可能不让改网址；翻页照常进行。
+    try {
+      history.replaceState(history.state, '', '#/' + currentIndex);
+    } catch {}
   }
   if (broadcast) {
     if (role === 'presenter') {
@@ -2255,9 +2258,6 @@ function setRole(newRole) {
   } else {
     fitStage();
     showControls();
-    if (newRole === 'deck') {
-      byId('presenter-start').focus();
-    }
   }
 }
 
@@ -2790,9 +2790,11 @@ function buildOverview() {
     title.textContent = slideTitle(index);
     caption.append(number, title);
     button.append(frame, caption);
+    // 选好页面就关闭总览。焦点不回到打开总览的按钮，否则接着按空格会再打开一次，而不是翻页。
     button.onclick = () => {
-      goTo(index);
       closeOverview();
+      document.activeElement.blur();
+      goTo(index);
     };
     byId('overview-grid').append(button);
   });
@@ -2866,10 +2868,11 @@ document.addEventListener('click', event => {
   }
 });
 
-// 顶栏和底栏的按钮用鼠标点过之后不留下焦点，否则接着按空格会再点一次，而不是翻页。
-stage.addEventListener('mousedown', event => {
-  if (event.target.closest('.page-header,.page-footer')) {
+// 界面上的按钮用鼠标点过之后不留下焦点，否则接着按空格会再点一次，而不是翻页。
+document.addEventListener('mousedown', event => {
+  if (event.target.closest(':is(.page-header,.page-footer,.controls,.p-console,.p-overview) button')) {
     event.preventDefault();
+    document.activeElement.blur();
   }
 });
 

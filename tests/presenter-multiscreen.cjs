@@ -7,6 +7,12 @@ const {chromium} = require('playwright');
 
 const artifact = path.resolve(__dirname, '../HIT-HTML.html');
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+// The click closes its own window, sometimes before Playwright has heard that the click is over.
+const leaveWorkbench = async window => {
+  const closed = window.waitForEvent('close');
+  await window.locator('#presenter-exit').click().catch(error => {if (!/has been closed/.test(error.message)) throw error;});
+  await closed;
+};
 
 (async () => {
   const server = http.createServer((req, res) => {
@@ -183,14 +189,10 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
         assert.equal(await readMain('!!document.fullscreenElement'), true);
         await audience.reload();
         await audience.waitForFunction(() => document.getElementById('presenter-status').classList.contains('connected'));
-        const closed = audience.waitForEvent('close');
-        await audience.locator('#presenter-exit').click();
-        await closed;
+        await leaveWorkbench(audience);
         await roleIs(main, 'deck');
       } else {
-        const closed = audience.waitForEvent('close');
-        await audience.locator('#presenter-exit').click();
-        await closed;
+        await leaveWorkbench(audience);
         await roleIs(main, 'deck');
       }
       assert.equal(context.pages().length, 1);
