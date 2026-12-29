@@ -1,6 +1,6 @@
 # 来源、致谢与第三方说明
 
-整理日期：2026-09-16；最近更新：2026-12-28。本文记录当前已知来源；不会将未核实的作者、素材来源或许可补写为已确认事实。
+整理日期：2026-09-16；最近更新：2026-12-29。本文记录当前已知来源；不会将未核实的作者、素材来源或许可补写为已确认事实。
 
 ## 1. HTML 版本
 
@@ -24,6 +24,10 @@
 ### 封面、目录与结束页的构图参考
 
 v1.4 起，三种风格的封面、目录和结束页参考了 [清华大学 2025 版 PPT 模板](https://www.peopleapp.com/rmharticle/30049046798) 的构图方式：一座地标建筑、一条贯穿画面的线条，以及不加框的信息排版。底图全部由本项目以 SVG 重新绘制，没有使用该模板的文件、图片或图形，也不代表其作者或清华大学认可本项目。
+
+### 内容页的排版参考
+
+v1.4.3 起，内容页参考了国家自然科学基金答辩 PPT 的通行写法：首行写要点，卡片加标题栏，同一行的图片一样大，最后一行写结论。看过的模板有第一PPT 的 [蓝色](https://www.1ppt.com/article/138795.html)、[红色](https://www.1ppt.com/article/138792.html)、[绿色](https://www.1ppt.com/article/138793.html)、[紫色](https://www.1ppt.com/article/138791.html) 四套，以及像素答辩的 [区域创新联合基金](https://www.xsdabian.com/article/nsfc-regional-key-project-ppt-template.html) 和 [创新研究群体](https://www.xsdabian.com/article/nsfc-innovation-group-project-ppt-template.html) 两套。技术路线页的步骤、箭头和反馈虚线，关键证据页的组图和编号，还参考了 [YILA](https://yila.ai/zh/templates/white-blue-grant-defense-slides)、[figcanvas](https://figcanvas.com/zh/tools/technical-roadmap) 和 WordinPPT 的示例图。版式和图形由本项目重新设计，没有使用这些模板的文件、图片或图形。
 
 ### 沟通记录
 
@@ -65,7 +69,7 @@ v1.4 起，三种风格的封面、目录和结束页参考了 [清华大学 202
 | --- | --- |
 | 建筑标志 | `brand-header` 模板中的内联 SVG；原始 `desc` 说明其为根据参考图片重建的图形。未随文件提供原始参考图片的确切 URL 或独立许可。 |
 | 中文校名、英文校名及校训 | `HITLettering` / 原注释所称 `HIT Reference Lettering`，以 WOFF2 data URI 内嵌；用于固定文字，并非通用中文字库。未随文件提供完整制作来源或独立许可。 |
-| 封面、目录与结束页的主楼、波形和红绸 | 本项目绘制的内联 SVG；主楼参照校徽中的建筑造型简化，不是测绘图，也不是学校提供的图形。 |
+| 封面、目录与结束页的主楼、波形和红绸，内容页标题栏里的主楼 | 本项目绘制的内联 SVG；主楼参照校徽中的建筑造型简化，不是测绘图，也不是学校提供的图形。 |
 | 红色版中的校徽与校名 | 与科技版使用同一组图形，仅改变颜色；是否符合学校标识的用色规定，需由使用者核对。 |
 | 正文字体 | CSS 引用系统字体回退列表，未随项目打包对应系统字体文件。 |
 

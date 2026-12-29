@@ -19,9 +19,21 @@
   --hit-blue:#02429b;
   --line-blue:#0b4fa1;
   --ink:#162b43;
-  --muted:#718092;
-  --rule:#d9e3ee;
   --paper:#fff;
+  --bar:#1a63c8;
+  --key:#c4161c;
+  --note:#4c6488;
+  --tint:#e6effb;
+  --tint-line:#c9dcf5;
+  --line:#9dbde8;
+  --mark:#f39a1e;
+  --key-tint:#fdecea;
+  --round:5px;
+  --round-in:3px;
+  --shadow:0 10px 30px #02429b33;
+  --panel:#172c44;
+  --hall:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Cg stroke='%23a9ccff' stroke-width='2'%3E%3Cpath d='M0 41h24m16 0h24'/%3E%3Cpath stroke-width='18' stroke-dasharray='2 1' d='M1 50h23m16 0h23'/%3E%3Cpath stroke='%23fff' d='M27 22h10M26 29h12M23 35h18M29 23v5m3 0v-5m3 0v5M28 30v4m4 0v-4m4 0v4M32 8v14M26 36v23m3 0V36m3 0v23m3 0V36m3 0v23'/%3E%3C/g%3E%3Cpath fill='%23ffc845' d='m32 3.4.9 2.6h2.7l-2.2 1.7.9 2.6-2.3-1.6-2.3 1.6.9-2.6-2.2-1.7h2.7z'/%3E%3C/svg%3E");
+  --star:polygon(50% 0,61.2% 34.5%,97.6% 34.5%,68.2% 55.9%,79.4% 90.5%,50% 69.1%,20.6% 90.5%,31.8% 55.9%,2.4% 34.5%,38.8% 34.5%);
   --stage-width:1920px;
   --stage-height:1080px;
   --body-font:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif
@@ -93,20 +105,20 @@ kbd {
   pointer-events:none;
   position:absolute;
   inset:0;
-  overflow:hidden
+  overflow:hidden;
+  text-align:left
 }
 .slide.active {
   visibility:visible;
   opacity:1;
   pointer-events:auto
 }
-/* 正文区：上面让出顶栏，下面离底栏 32px */
+/* 正文区 1760 × 840 */
 .slide-content {
   position:absolute;
-  inset:148px 92px 100px
-}
-.slide-content>* {
-  margin-top:0
+  inset:144px 80px 96px;
+  font-size:36px;
+  line-height:1.4
 }
 h1,h2,h3,p {
   margin:0
@@ -126,17 +138,12 @@ h2 {
   line-height:1.35
 }
 h3 {
-  font-size:34px;
-  line-height:1.45
-}
-p {
-  font-size:30px;
-  line-height:1.8
+  font-size:inherit
 }
 /* 本页标题写在正文里，显示在顶栏正中，底部靠近分割线。标题太长时由脚本缩小字号 */
 .section-title {
   position:absolute;
-  bottom:calc(100% + 45px);
+  bottom:calc(100% + 41px);
   left:calc(50% - 700px);
   width:1400px;
   font-size:44px;
@@ -269,7 +276,7 @@ p {
   height:.8em;
   margin:0 .32em 0 -1.12em;
   background:var(--cv-star);
-  clip-path:polygon(50% 0,61.2% 34.5%,97.6% 34.5%,68.2% 55.9%,79.4% 90.5%,50% 69.1%,20.6% 90.5%,31.8% 55.9%,2.4% 34.5%,38.8% 34.5%)
+  clip-path:var(--star)
 }
 .page-footer .page-number {
   top:0;
@@ -333,10 +340,10 @@ p {
 .blank-body {
   color:#b4becb;
   border:1px dashed #dce4ee;
+  border-radius:var(--round);
   justify-content:center;
   align-items:center;
   height:100%;
-  font-size:26px;
   display:flex
 }
 .blank-body:empty {
@@ -344,50 +351,81 @@ p {
 }
 
 /* ===== 放映控制栏与风格提示 ===== */
+/* 左边是翻页键和页码，细线右边是其余按钮 */
 .controls {
-  color:#fff;
-  z-index:10;
-  opacity:0;
-  background:#172c44ed;
-  border-radius:9px;
-  align-items:center;
-  gap:5px;
-  padding:7px 10px;
-  transition:opacity .2s;
-  display:flex;
   position:fixed;
+  z-index:10;
   bottom:13px;
   left:50%;
+  display:flex;
+  gap:2px;
+  width:max-content;
+  padding:4px;
+  border-radius:var(--round);
+  background:var(--panel);
+  color:#fff;
+  opacity:0;
   transform:translate(-50%);
-  box-shadow:0 5px 22px #14263b26
+  transition:opacity .2s;
+  box-shadow:0 5px 22px #14263b40
 }
 .controls:focus-within,.controls:hover,body.controls-visible .controls {
   opacity:1
 }
-/* 内容页有底栏，控制栏和提示条让到底栏上面 */
-:root:not([data-role=presenter]) body:has(.slide.active>.page-footer)>:is(.controls,.notices) {
-  margin-bottom:calc(min(100vw/1920,100vh/1080)*68)
+/* 每一页的位置都相同，翻页时不跳动。位置由内容页决定：控制栏高 40px，正好放进结论文字和章节名之间，
+   两边都不挡（tests/page-bars.cjs 会检查）。前一项是窗口底部黑边的高度，84 是这条空隙的中线到页面底边的
+   距离。窗口偏方时黑边够高，不用上移 */
+@media (aspect-ratio>3/2) {
+  :root:not([data-role=presenter]) body>:is(.controls,.notices) {
+    margin-bottom:calc((100vh - min(56.25vw,100vh))/2 + min(100vw/1920,100vh/1080)*84 - 33px)
+  }
 }
 .controls button {
-  color:inherit;
-  background:0 0;
+  flex:none;
+  height:32px;
+  padding:2px 14px 0;
   border:0;
-  border-radius:4px;
-  padding:7px 13px;
-  font-size:15px
+  border-radius:var(--round-in);
+  background:0 0;
+  color:inherit;
+  font-size:15px;
+  font-weight:700;
+  line-height:30px;
+  white-space:nowrap
 }
-.controls button:hover {
+.controls button:hover:not(:disabled) {
   background:#ffffff25
 }
 .controls button:disabled {
   opacity:.35;
   cursor:default
 }
+.controls button:focus-visible {
+  outline-offset:-3px
+}
+.controls :is(#prev,#next) {
+  padding-top:1px;
+  font:700 18px/31px Arial,sans-serif
+}
+.controls #next {
+  position:relative;
+  margin-right:17px
+}
+#next:after {
+  content:"";
+  position:absolute;
+  inset:7px -10px 7px auto;
+  border-right:1px solid #ffffff4d
+}
+/* 数字等宽，翻页时按钮不移位 */
 .controls output {
-  text-align:center;
-  min-width:62px;
-  font-family:Arial,sans-serif;
-  font-size:13px
+  height:32px;
+  min-width:68px;
+  border-radius:var(--round-in);
+  background:#ffffff1f;
+  font:700 16px/36px Arial,sans-serif;
+  font-variant-numeric:tabular-nums;
+  text-align:center
 }
 /* 一行两样东西，整行居中：左边是可以点击的风格提示条（深色，与控制栏一致），右边是轻提示（浅色）。
    轻提示的宽度由脚本设置，出现和消失时逐渐变化，提示条随之平移。
@@ -396,7 +434,7 @@ p {
   position:fixed;
   z-index:40;
   right:12px;
-  bottom:74px;
+  bottom:65px;
   left:12px;
   display:flex;
   align-items:center;
@@ -420,8 +458,8 @@ p {
   display:flex;
   gap:4px;
   padding:6px;
-  border-radius:9px;
-  background:#172c44ed;
+  border-radius:var(--round);
+  background:var(--panel);
   color:#fff;
   font-size:16px;
   transition:opacity .2s,visibility .2s;
@@ -589,17 +627,10 @@ p {
 /* 窄屏时缩小控制栏 */
 @media (width<=760px) {
   .controls button {
-    padding:7px 8px;
+    padding-inline:8px;
     font-size:13px
   }
   
-}
-.controls {
-  width:max-content
-}
-.controls button {
-  white-space:nowrap;
-  flex-shrink:0
 }
 /* 封面、目录和结束页的底图 */
 .blueprint-art {
@@ -616,516 +647,693 @@ p {
   display:block
 }
 
-/* ===== 基金答辩内容页 ===== */
-/* 各版式共用的部件 */
+/* ===== 内容页 ===== */
+/*
+ * 规范（tests/content-pages.cjs 会检查，说明见 docs/DEVELOPMENT.md 的“内容页”）：
+ *   顺序：每页都是首句、三栏内容、结论条，高度依次是 80、624、80，间隔 28。
+ *   网格：三栏各宽 560，栏间 40；需要更宽时占两栏，1160。卡片里的文字从 120 起，与封面、目录对齐。
+ *   字号：标题、首句和结论 44，其余文字 36，注释 28；数字当图用时 88。小标题只加粗、换颜色。
+ *   图片：一律 3:2，证件照 5:7。字太多时图片变矮，字号不变。
+ *   卡片：圆角 5，同一种阴影；结论条只有圆角，没有阴影。
+ *   颜色：标题栏用主题色，关键词用红色，每块最多一处。
+ */
 .nsfc-content {
-  font-family:var(--body-font);
-  color:#171d27;
-  grid-template-rows:minmax(0,1fr);
-  font-size:32px;
-  font-weight:400;
-  line-height:1.5;
-  display:grid;
-  inset:132px 68px 86px
-}
-.nsfc-content .section-title {
-  bottom:calc(100% + 29px)
-}
-.nsfc-content h3 {
-  font-size:36px;
-  font-weight:700;
-  line-height:1.4
-}
-.nsfc-content p {
-  font-size:32px;
-  line-height:1.5
+  display:flex;
+  flex-direction:column;
+  gap:28px;
+  text-wrap:pretty
 }
 .nsfc-content strong {
-  color:var(--hit-blue);
+  color:var(--key);
   font-weight:700
 }
-.nsfc-body {
-  gap:20px;
-  min-height:0;
-  display:grid
+.nsfc-content :is(small,figcaption) {
+  color:var(--note);
+  font-size:28px
 }
-.nsfc-panel {
-  background:#fff;
-  border:1px solid #b8cce5;
-  border-radius:4px;
-  min-width:0;
-  min-height:0;
-  padding:20px 28px;
-  box-shadow:0 6px 16px #02429b0f
-}
+/* 首句：写这一页的要点，前面一颗五角星 */
 .nsfc-lead {
-  align-items:center;
-  gap:18px;
-  padding:12px 24px;
-  display:flex
+  position:relative;
+  flex:none;
+  padding:12px 40px 13px;
+  font-size:44px;
+  font-weight:700;
+  line-height:1.25;
+  text-wrap:balance
 }
 .nsfc-lead:before {
-  content:"➢";
-  color:var(--hit-blue);
+  content:"";
+  position:absolute;
+  top:22px;
+  left:0;
+  width:32px;
+  height:32px;
+  background:var(--mark);
+  clip-path:var(--star)
+}
+/* 首句右端的小字，用在技术路线页，说明虚线是什么 */
+.nsfc-lead small {
+  float:right;
+  padding-top:8px;
+  font-weight:400;
+  line-height:47px
+}
+/* 结论条：写这一页的结论 */
+.nsfc-conclusion {
+  position:relative;
   flex:none;
-  align-self:flex-start;
-  font-size:40px;
-  line-height:1.5
-}
-.nsfc-lead p {
-  font-size:36px;
+  padding:12px 40px 13px;
+  border-radius:var(--round);
+  background:var(--tint);
+  color:var(--hit-blue);
+  font-size:44px;
   font-weight:700;
-  line-height:1.5
+  line-height:1.25;
+  text-align:center;
+  text-wrap:balance
 }
-.nsfc-tag {
-  background:var(--hit-blue);
-  color:#fff;
-  border-radius:30px;
-  justify-content:center;
-  align-items:center;
-  width:max-content;
-  max-width:100%;
-  min-height:52px;
-  padding:2px 32px;
-  font-size:36px;
-  font-weight:700;
-  line-height:1.35;
-  display:inline-flex
+/* 两句并排的结论：左边写已经证明的，右边写还要解决的 */
+.nsfc-pair {
+  display:grid;
+  flex:none;
+  grid-auto-columns:minmax(0,1fr);
+  grid-auto-flow:column;
+  gap:40px;
+  --arrow:-50px
 }
-.nsfc-content .nsfc-tag {
-  color:#fff
+.nsfc-open {
+  background:var(--key-tint);
+  color:var(--key)
 }
-.nsfc-figure {
+/* 三栏网格。nsfc-wide 占两栏，nsfc-tall 占两行 */
+.nsfc-grid {
+  display:grid;
+  flex:1;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  grid-auto-rows:minmax(0,1fr);
+  gap:28px 40px;
+  min-height:0
+}
+.nsfc-wide {
+  grid-column:span 2
+}
+.nsfc-tall {
+  grid-row:span 2
+}
+/* 卡片：标题栏、图片、文字，自上而下 */
+.nsfc-card,.nsfc-panel {
+  position:relative;
+  display:flex;
   flex-direction:column;
-  gap:6px;
-  min-width:0;
   min-height:0;
   margin:0;
-  display:flex
+  border:2px solid var(--tint-line);
+  border-radius:var(--round);
+  background:var(--paper);
+  box-shadow:var(--shadow)
 }
-.nsfc-image {
-  border:2px solid var(--hit-blue);
-  min-width:0;
-  min-height:0;
-  color:var(--hit-blue);
-  text-align:center;
-  background:#c5dcf5;
+.nsfc-card {
+  border-top:0
+}
+.nsfc-card>h3 {
+  flex:none;
+  overflow:hidden;
+  height:64px;
+  margin:0 -2px;
+  border-radius:var(--round) var(--round) 0 0;
+  padding:0 40px;
+  background:linear-gradient(90deg,var(--hit-blue),var(--bar));
+  color:#fff;
+  line-height:64px;
+  white-space:nowrap
+}
+/* 标题栏右边是封面上的主楼，图在 --hall 里。标题太长、放不下时，它浮动到下一行，被标题栏裁掉，不会压到字 */
+.nsfc-card:not(.nsfc-row)>h3:after {
+  content:"";
+  float:right;
+  width:64px;
+  height:64px;
+  margin-left:20px;
+  background:var(--hall)
+}
+/* 两栏之间的箭头：白色圆片压在空隙上，指向下一栏 */
+.nsfc-steps>:not(:last-child,.nsfc-row):before,.nsfc-steps>:not(:last-child,.nsfc-row):after {
+  content:"";
+  position:absolute;
+  z-index:1;
+  top:calc(50% - 30px);
+  right:var(--arrow,-52px);
+  width:60px;
+  height:60px;
+  border-radius:50%;
+  background:var(--paper);
+  box-shadow:var(--shadow)
+}
+.nsfc-steps>:not(:last-child,.nsfc-row):after {
+  background:var(--hit-blue);
+  box-shadow:none;
+  clip-path:polygon(16px 26px,30px 26px,30px 16px,46px 30px,30px 44px,30px 34px,16px 34px)
+}
+/* 横排的卡片：标题竖写在左边，图片在右边 */
+.nsfc-row {
+  flex-direction:row;
+  border-top:2px solid var(--tint-line)
+}
+.nsfc-row>h3 {
+  display:grid;
+  place-content:center;
+  width:120px;
+  height:auto;
+  margin:-2px 0 -2px -2px;
+  border-radius:var(--round) 0 0 var(--round);
+  padding:0 42px;
+  background:linear-gradient(var(--hit-blue),var(--bar));
+  line-height:1.2;
+  white-space:normal
+}
+.nsfc-row>.nsfc-text {
   flex:1;
-  justify-content:center;
-  align-items:center;
+  align-self:center
+}
+.nsfc-row>.nsfc-image {
+  border-radius:0 var(--round-in) var(--round-in) 0
+}
+.nsfc-text {
+  padding:18px 38px
+}
+/* 三栏都是标题、图片、文字时逐行对齐：哪一栏字多，三张图一起变矮 */
+.nsfc-even .nsfc-text {
   display:flex;
+  flex:1 0 auto;
+  flex-direction:column;
+  padding-bottom:0
+}
+@supports (grid-template-rows:subgrid) {
+  .nsfc-even {
+    grid-template-rows:auto minmax(0,auto) 1fr;
+    row-gap:0
+  }
+  .nsfc-even>.nsfc-card {
+    display:grid;
+    grid-row:span 3;
+    grid-template-rows:subgrid
+  }
+  .nsfc-even .nsfc-image {
+    place-self:stretch
+  }
+}
+/* 方法链：几个短词，用箭头相连 */
+.nsfc-chain {
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px 36px;
+  margin:auto 0 12px;
+  padding:5px 0 0;
+  color:var(--hit-blue);
+  font-size:28px;
+  list-style:none
+}
+.nsfc-chain li {
+  position:relative;
+  flex:1 0 auto;
+  padding:2px 10px;
+  border-radius:var(--round);
+  background:var(--tint);
+  text-align:center
+}
+.nsfc-chain li+li:before {
+  content:"";
+  position:absolute;
+  top:12px;
+  left:-25px;
+  width:14px;
+  height:20px;
+  background:var(--mark);
+  clip-path:polygon(0 0,100% 50%,0 100%)
+}
+/* 阶段目标：卡片的底边，下面的小三角指向结论条 */
+.nsfc-goal {
+  position:relative;
+  margin:auto -38px 0;
+  padding:4px 38px;
+  border-radius:0 0 var(--round-in) var(--round-in);
+  background:var(--tint)
+}
+.nsfc-chain+.nsfc-goal {
+  margin-top:0
+}
+.nsfc-goal:after {
+  content:"";
+  position:absolute;
+  bottom:-24px;
+  left:calc(50% - 18px);
+  width:36px;
+  height:16px;
+  background:var(--line);
+  clip-path:polygon(0 0,100% 0,50% 100%)
+}
+/* 反馈：从最后一步虚线返回第一步 */
+.nsfc-loop {
+  position:relative
+}
+.nsfc-loop:before {
+  content:"";
+  position:absolute;
+  top:-16px;
+  right:280px;
+  left:280px;
+  height:16px;
+  border:4px dashed var(--mark);
+  border-bottom:0;
+  border-radius:var(--round) var(--round) 0 0
+}
+.nsfc-loop:after {
+  content:"";
+  position:absolute;
+  top:-16px;
+  left:268px;
+  width:28px;
+  height:16px;
+  background:var(--mark);
+  clip-path:polygon(0 0,100% 0,50% 100%)
+}
+/* 组图：一张主图，两张辅图，都是 3:2，图注自动编号 (a)(b)(c)。只留一张时占满两栏 */
+.nsfc-panels {
+  display:grid;
+  flex:1;
+  grid-template:repeat(2,minmax(0,1fr))/768px 350px;
+  justify-content:space-between;
+  min-height:0;
+  counter-reset:panel
+}
+.nsfc-panels>figure {
+  display:flex;
+  flex-direction:column;
+  min-height:0;
+  margin:0;
+  counter-increment:panel
+}
+.nsfc-panels>:first-child {
+  grid-row:span 2
+}
+.nsfc-panels>:only-child {
+  grid-column:span 2
+}
+.nsfc-panels figcaption {
+  flex:none;
+  padding:3px 12px 3px 0
+}
+.nsfc-panels>:first-child>figcaption {
+  padding-left:38px
+}
+.nsfc-panels figcaption:before,.nsfc-abc h3:before {
+  content:"(" counter(panel,lower-alpha) ") ";
+  color:var(--hit-blue);
+  font-weight:700
+}
+.nsfc-abc {
+  counter-reset:panel
+}
+.nsfc-abc>* {
+  counter-increment:panel
+}
+/* 图片位 */
+.nsfc-image {
+  position:relative;
+  min-height:0;
+  aspect-ratio:3/2;
   overflow:hidden
 }
-.nsfc-image>span {
-  opacity:.65;
-  padding:14px;
-  font-size:28px;
-  line-height:1.5
-}
-.nsfc-image small {
-  font-size:24px;
-  font-weight:400
-}
-.nsfc-image img,.nsfc-image svg {
-  object-fit:contain;
+/* 图片完整显示，不裁切；比例不合适时居中，空出的地方是白色 */
+.nsfc-image :is(img,svg) {
+  display:block;
   width:100%;
   height:100%;
-  min-height:0;
-  display:block
+  object-fit:contain
 }
-.nsfc-figure figcaption {
-  text-align:center;
+/* 占位文字：换成图片后，底色和竖条一起消失 */
+.nsfc-image>span {
+  position:absolute;
+  z-index:0;
+  inset:0;
+  display:grid;
+  place-content:center;
+  background:var(--tint);
   color:var(--hit-blue);
-  font-size:28px;
-  line-height:1.4
+  text-align:center
 }
-.nsfc-arrow {
-  color:var(--hit-blue);
-  justify-content:center;
+.nsfc-image>span:before {
+  content:"";
+  position:absolute;
+  z-index:-1;
+  inset:auto 0 0;
+  height:130px;
+  background:repeating-linear-gradient(90deg,var(--tint-line) 0 6px,#0000 6px 12px);
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='972' height='130'%3E%3Cpath d='M0 46c70-20 120 20 190 22S330 6 420 4s130 66 210 70S780 20 850 24s90 20 122 22v84H0z'/%3E%3C/svg%3E")
+}
+/* 几条并列的内容，用细线隔开，平分卡片的高度 */
+.nsfc-rows {
+  display:flex;
+  flex:1;
+  flex-direction:column
+}
+.nsfc-rows>* {
+  display:grid;
+  flex:1 0 auto;
+  align-content:center
+}
+.nsfc-rows>*+* {
+  border-top:2px solid var(--tint-line)
+}
+.nsfc-rows>.nsfc-count {
+  display:flex;
   align-items:center;
-  font:700 54px/1 Arial,sans-serif;
-  display:flex
+  gap:40px
 }
-/* 底色比底栏浅，免得和底栏连成一片 */
-.nsfc-conclusion {
-  background:#e6eefa;
+.nsfc-count b {
+  min-width:170px;
   color:var(--hit-blue);
-  text-align:center;
-  justify-content:center;
-  align-items:center;
-  padding:12px 26px;
+  font-size:88px;
+  line-height:1;
+  text-align:center
+}
+/* 申请人 */
+.nsfc-profile {
+  display:flex;
+  flex:1;
+  min-height:0
+}
+.nsfc-profile>* {
+  display:flex;
+  flex:1;
+  flex-direction:column;
+  justify-content:space-between;
+  margin:0
+}
+/* 照片宽 353，高 494，正好 5:7；姓名写在照片下面的色条里 */
+.nsfc-profile>figure {
+  flex:0 0 353px
+}
+.nsfc-photo {
+  flex:1;
+  aspect-ratio:auto
+}
+.nsfc-photo img {
+  object-fit:cover
+}
+.nsfc-profile figcaption {
+  background:linear-gradient(90deg,var(--hit-blue),var(--bar));
+  color:#fff;
   font-size:36px;
   font-weight:700;
-  line-height:1.4;
-  display:flex
+  line-height:64px;
+  text-align:center;
+  border-radius:0 0 0 var(--round-in)
 }
-.nsfc-conclusion strong {
-  color:inherit
+.nsfc-focus {
+  border-radius:0 0 var(--round-in) 0;
+  background:var(--tint)
+}
+/* 几项信息平分空出的高度，字多时行距自动收紧 */
+.nsfc-facts {
+  display:grid;
+  flex:1;
+  grid-template-columns:auto minmax(0,1fr);
+  align-content:space-between;
+  gap:0 28px;
+  margin:0
+}
+.nsfc-facts>div {
+  display:contents
+}
+.nsfc-facts dt {
+  color:var(--note)
+}
+.nsfc-facts dd {
+  margin:0;
+  overflow-wrap:anywhere
+}
+/* 经历：每段一个圆点，用竖线相连 */
+.nsfc-timeline {
+  display:flex;
+  flex:1;
+  flex-direction:column;
+  margin:0;
+  list-style:none
+}
+.nsfc-timeline>li {
+  position:relative;
+  flex:1 0 auto;
+  padding-left:44px
+}
+.nsfc-timeline>li:last-child {
+  flex:none
+}
+.nsfc-timeline>li:before {
+  content:"";
+  position:absolute;
+  top:14px;
+  left:0;
+  width:22px;
+  height:22px;
+  border-radius:50%;
+  background:var(--hit-blue)
+}
+.nsfc-timeline>li:not(:last-child):after {
+  content:"";
+  position:absolute;
+  top:44px;
+  bottom:-6px;
+  left:10px;
+  width:2px;
+  background:var(--line)
+}
+
+/* ===== 从 v1.4.2 及更早版本复制来的内容页 ===== */
+/* 排法照旧，字号、边距和颜色换成新的。图片填满所在的格子，不要求 3:2 */
+.nsfc-body {
+  display:grid;
+  flex:1;
+  grid-template-rows:auto minmax(0,1fr);
+  gap:28px;
+  min-height:0
+}
+.nsfc-body .nsfc-image {
+  flex:1;
+  aspect-ratio:auto
+}
+.nsfc-panel {
+  gap:18px;
+  padding:18px 38px
+}
+.nsfc-panel.nsfc-lead {
+  display:block;
+  padding:0 40px;
+  border:0;
+  box-shadow:none
+}
+:is(.nsfc-tag,.nsfc-project-ribbon) {
+  align-self:start;
+  padding:7px 40px;
+  border-radius:var(--round);
+  background:linear-gradient(90deg,var(--hit-blue),var(--bar));
+  color:#fff;
+  font-weight:700;
+  text-align:center
+}
+:is(.nsfc-takeaway,.nsfc-research-focus) {
+  color:var(--hit-blue);
+  font-weight:700;
+  text-align:center
+}
+.nsfc-arrow {
+  display:grid;
+  place-content:center;
+  color:var(--hit-blue);
+  font-weight:700
+}
+.nsfc-body .nsfc-figure {
+  display:flex;
+  flex-direction:column;
+  min-height:0;
+  margin:0;
+  text-align:center
+}
+/* 申请人 */
+.nsfc-profile-body {
+  grid-template-rows:360px auto minmax(0,1fr)
+}
+.nsfc-profile-top {
+  display:flex;
+  gap:40px;
+  min-height:0
+}
+.nsfc-body .nsfc-profile-top .nsfc-image {
+  flex:none;
+  aspect-ratio:5/7
+}
+.nsfc-profile-info {
+  flex:1;
+  justify-content:center
+}
+.nsfc-body .nsfc-facts {
+  grid-template-columns:repeat(2,auto minmax(0,1fr))
+}
+.nsfc-body>.nsfc-timeline {
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:40px
+}
+.nsfc-period p {
+  padding:18px 40px
 }
 /* 科学问题 */
-.nsfc-question-body {
-  grid-template-rows:132px minmax(0,1fr)
-}
 .nsfc-question-grid {
-  grid-template-columns:35% minmax(0,1fr);
-  gap:20px;
-  min-height:0;
-  display:grid
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,2fr);
+  gap:40px;
+  min-height:0
 }
-.nsfc-question-images {
-  grid-template-rows:1fr 1fr;
-  gap:20px;
-  min-height:0;
-  display:grid
-}
-.nsfc-question-copy {
-  grid-template-rows:1fr auto;
-  gap:18px;
-  min-height:0;
-  display:grid
+.nsfc-question-images,.nsfc-question-copy {
+  display:flex;
+  flex-direction:column;
+  gap:28px;
+  min-height:0
 }
 .nsfc-questions {
-  align-content:center;
-  margin:0;
-  padding:16px 28px;
-  list-style:none;
-  display:grid
+  flex:1;
+  justify-content:space-evenly;
+  list-style:none
 }
 .nsfc-questions li {
-  grid-template-columns:52px minmax(0,1fr);
-  gap:16px;
-  padding:18px 0;
-  display:grid
-}
-.nsfc-questions li+li {
-  border-top:2px solid #d9e3ee
+  display:flex;
+  gap:20px
 }
 .nsfc-num {
-  background:var(--hit-blue);
-  color:#fff;
-  border:3px solid #bfd2eb;
-  border-radius:50%;
-  justify-content:center;
-  align-items:center;
+  flex:none;
   width:50px;
   height:50px;
-  font:700 36px/1 Arial,sans-serif;
-  display:flex
-}
-.nsfc-questions h3 {
-  margin-bottom:4px
+  border-radius:50%;
+  background:var(--hit-blue);
+  color:#fff;
+  font-weight:700;
+  text-align:center
 }
 .nsfc-path {
-  gap:16px;
-  padding:0 8px;
-  display:grid
+  display:grid;
+  gap:16px
 }
 .nsfc-path .nsfc-tag {
-  width:100%;
-  font-size:32px
+  align-self:auto
 }
 .nsfc-flow {
+  display:grid;
   grid-template-columns:1fr 44px 1.3fr 44px 1fr;
-  align-items:stretch;
-  gap:8px;
-  display:grid
+  gap:8px
 }
-.nsfc-flow-step {
-  color:var(--hit-blue);
-  text-align:center;
-  background:#f3f6fa;
-  border:1px solid #dae1e9;
-  border-radius:4px;
-  justify-content:center;
-  align-items:center;
-  padding:14px 8px;
-  font-size:30px;
-  line-height:1.5;
-  display:flex
-}
-.nsfc-path .nsfc-takeaway {
-  text-align:center;
-  color:var(--hit-blue);
-  font-size:32px;
-  font-weight:700
+.nsfc-flow-step,.nsfc-evidence-note {
+  padding:12px 8px;
+  border-radius:var(--round);
+  background:var(--tint);
+  font-size:28px;
+  text-align:center
 }
 /* 技术路线 */
 .nsfc-route-body {
-  grid-template-rows:132px 1fr 1fr
+  grid-template-rows:auto repeat(2,minmax(0,1fr))
 }
-.nsfc-route-top {
-  grid-template-columns:1fr 48px 1fr;
-  gap:14px;
-  min-height:0;
-  display:grid
-}
-.nsfc-route-input {
-  grid-template-rows:52px minmax(0,1fr);
-  gap:14px;
-  display:grid
-}
-.nsfc-image-pair {
-  grid-template-columns:1.35fr 1fr;
+.nsfc-route-top,.nsfc-route-bottom {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) 40px minmax(0,1fr);
   gap:0;
-  min-height:0;
-  display:grid
-}
-.nsfc-image-pair .nsfc-image+.nsfc-image {
-  border-left:0
-}
-.nsfc-route-output {
-  text-align:center;
-  grid-template-rows:auto 24px minmax(0,1fr) auto;
-  gap:4px;
-  display:grid
-}
-.nsfc-route-output p {
-  font-size:30px
-}
-.nsfc-route-output .nsfc-arrow {
-  font-size:28px
+  min-height:0
 }
 .nsfc-route-bottom {
-  grid-template-columns:1fr 48px 1fr .85fr;
-  align-items:stretch;
-  gap:18px;
-  display:grid
+  grid-template-columns:minmax(0,1fr) 40px minmax(0,1fr) minmax(0,.9fr)
+}
+.nsfc-route-output {
+  gap:4px;
+  text-align:center
+}
+.nsfc-route-output>.nsfc-arrow {
+  display:none
+}
+.nsfc-image-pair {
+  display:grid;
+  flex:1;
+  grid-template-columns:4fr 3fr;
+  gap:12px;
+  min-height:0
 }
 .nsfc-benefits {
-  flex-direction:column;
-  justify-content:space-around;
-  gap:16px;
-  padding:4px 0 20px 20px;
-  display:flex
-}
-.nsfc-benefits .nsfc-tag {
-  width:100%;
-  padding:10px 14px;
-  font-size:30px
+  display:grid;
+  align-content:space-evenly;
+  padding-left:40px
 }
 /* 研究证据 */
-.nsfc-evidence-body {
-  grid-template-rows:132px minmax(0,1fr)
-}
-.nsfc-evidence-panel {
-  grid-template-rows:auto minmax(0,1fr) 66px;
-  gap:18px;
-  padding-bottom:0;
-  display:grid
-}
 .nsfc-problem {
-  border-bottom:1px solid #e2e9f2;
+  display:flex;
   align-items:center;
-  gap:18px;
-  padding-bottom:12px;
-  display:flex
-}
-.nsfc-problem .nsfc-tag {
-  border-radius:25px 0;
-  flex:none;
-  min-height:48px;
-  font-size:32px
-}
-.nsfc-problem p {
-  font-size:30px
+  gap:28px
 }
 .nsfc-evidence-grid {
-  grid-template-columns:1fr 1.65fr 1fr;
-  gap:20px;
-  min-height:0;
-  display:grid
+  display:grid;
+  flex:1;
+  grid-template-columns:3fr 5fr 3fr;
+  gap:28px;
+  min-height:0
 }
 .nsfc-evidence-notes {
-  flex-direction:column;
-  justify-content:space-between;
-  gap:18px;
-  min-height:0;
-  padding:8px 0;
-  display:flex
+  display:grid;
+  align-content:space-between
 }
-.nsfc-evidence-note {
-  text-align:center;
-  background:#f3f6fa;
-  border:1px solid #dce3eb;
-  border-radius:4px;
-  padding:12px 14px;
-  font-size:28px;
-  line-height:1.45
-}
-.nsfc-evidence-notes .nsfc-takeaway {
-  color:var(--hit-blue);
-  padding:0 8px;
-  font-size:32px;
-  font-weight:700;
-  line-height:1.5
-}
-.nsfc-evidence-panel>.nsfc-conclusion {
-  margin:0 -28px;
-  font-size:32px
-}
-/* 申请人与研究背景 */
-.nsfc-profile-body {
-  --nsfc-photo-height:360px;
-  grid-template-rows:var(--nsfc-photo-height) 64px minmax(0,1fr)
-}
-.nsfc-profile-top {
-  grid-template-columns:calc(var(--nsfc-photo-height) * 35 / 49) minmax(0,1fr);
-  gap:20px;
-  min-height:0;
-  display:grid
-}
-.nsfc-profile-info {
-  padding:22px 32px
-}
-.nsfc-profile-info h3 {
-  border-bottom:1px solid #e0e7ef;
-  padding-bottom:14px;
-  font-size:44px
-}
-.nsfc-facts {
-  grid-template-columns:1fr 1fr;
-  gap:22px 28px;
-  margin:24px 0 0;
-  display:grid
-}
-.nsfc-facts>div {
-  align-items:baseline;
-  min-width:0;
-  font-size:30px;
-  line-height:1.5;
-  display:flex
-}
-.nsfc-facts dt {
-  color:var(--hit-blue);
-  flex:none;
-  font-weight:700
-}
-.nsfc-facts dd {
-  overflow-wrap:anywhere;
-  margin:0
-}
-.nsfc-research-focus {
-  color:var(--hit-blue);
-  text-align:center;
-  justify-content:center;
-  align-items:center;
-  font-size:36px;
-  font-weight:700;
-  display:flex
-}
-.nsfc-timeline {
-  grid-template-columns:repeat(3,minmax(0,1fr));
-  gap:26px;
-  min-height:0;
-  display:grid
-}
-.nsfc-period .nsfc-tag {
-  border-radius:0;
-  width:100%;
-  font-size:34px
-}
-.nsfc-period:first-child .nsfc-tag {
-  border-radius:30px 0 0 30px
-}
-.nsfc-period:last-child .nsfc-tag {
-  border-radius:0 30px 30px 0
-}
-.nsfc-period p {
-  border-left:2px solid #97b5db;
-  margin:0 16px;
-  padding:18px 22px;
-  font-size:30px;
-  line-height:1.6
-}
-/* 科研条件保障 */
-.nsfc-support-body {
-  grid-template-rows:160px minmax(0,1fr)
-}
+/* 条件保障 */
 .nsfc-projects {
-  grid-template-columns:140px minmax(0,1fr);
-  gap:24px;
-  padding:0 22px;
-  display:grid
+  flex-direction:row;
+  gap:40px
 }
 .nsfc-project-ribbon {
-  background:var(--hit-blue);
-  color:#fff;
-  text-align:center;
-  clip-path:polygon(0 0,100% 0,100% 100%,50% 88%,0 100%);
-  justify-content:center;
-  align-self:stretch;
-  align-items:center;
-  margin-top:-10px;
-  padding-bottom:18px;
-  font-size:36px;
-  font-weight:700;
-  line-height:1.5;
-  display:flex
+  display:grid;
+  align-self:auto;
+  place-content:center
 }
 .nsfc-project-list {
-  grid-template-columns:1fr 1fr;
-  align-content:center;
-  gap:2px 24px;
+  display:grid;
+  flex:1;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:0 40px;
   margin:0;
-  padding:10px 0;
-  font-size:30px;
-  line-height:1.5;
-  list-style:none;
-  display:grid
-}
-.nsfc-project-list li:before {
-  content:"➢";
-  color:var(--hit-blue);
-  margin-right:10px
-}
-.nsfc-support-panel {
-  grid-template-rows:minmax(0,1fr) 64px;
-  gap:18px;
-  padding:22px 34px 0;
-  display:grid
+  padding:0;
+  list-style:none
 }
 .nsfc-support-columns {
-  grid-template-columns:1fr 1fr;
-  gap:74px;
-  min-height:0;
-  display:grid
+  display:grid;
+  flex:1;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:40px;
+  min-height:0
 }
 .nsfc-support-column {
+  display:flex;
   flex-direction:column;
-  gap:22px;
-  display:flex
-}
-.nsfc-support-group h3 {
-  margin-bottom:12px
-}
-.nsfc-support-group p {
-  margin-top:6px;
-  font-size:30px;
-  line-height:1.6
+  justify-content:space-between
 }
 .nsfc-support-group .nsfc-tag {
-  min-height:48px;
-  padding:2px 36px;
-  font-size:34px
+  width:max-content
+}
+.nsfc-support-group p {
+  margin-top:8px
 }
 .nsfc-team {
-  text-align:center;
+  display:grid;
   grid-template-columns:repeat(3,1fr);
-  gap:10px;
-  margin-top:16px;
-  display:grid
+  text-align:center
 }
 .nsfc-team strong {
-  font:700 62px/1.25 Arial,sans-serif;
-  display:block
-}
-.nsfc-team span {
-  font-size:28px;
-  line-height:1.5
-}
-.nsfc-support-panel>.nsfc-conclusion {
-  margin:0 -34px;
-  font-size:32px
+  display:block;
+  color:var(--hit-blue);
+  font-size:88px;
+  line-height:1.2
 }
 
 /* ===== 三种风格：封面、目录和结束页的颜色 ===== */
@@ -1415,7 +1623,7 @@ p {
   width:56px;
   height:56px;
   background:var(--cv-star);
-  clip-path:polygon(50% 0,61.2% 34.5%,97.6% 34.5%,68.2% 55.9%,79.4% 90.5%,50% 69.1%,20.6% 90.5%,31.8% 55.9%,2.4% 34.5%,38.8% 34.5%)
+  clip-path:var(--star)
 }
 .contents-item[aria-current=true] .contents-index {
   color:var(--cv-current,var(--cv-star))
@@ -1440,7 +1648,18 @@ p {
 :root[data-cover=red] {
   --hit-blue:#a5121a;
   --line-blue:#b5161c;
-  --rule:#eedfdc
+  --ink:#2b1c1c;
+  --bar:#c4262c;
+  --key:#a5121a;
+  --note:#7a4f4c;
+  --tint:#fbeae6;
+  --tint-line:#f0cfc8;
+  --line:#dba59d;
+  --mark:#e0a02c;
+  --key-tint:#fdf3dc;
+  --shadow:0 10px 30px #a5121a33;
+  --panel:#3d1517;
+  --hall:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3ClinearGradient id='g' gradientUnits='userSpaceOnUse' x2='0' y2='59'%3E%3Cstop stop-color='%23ffe6b0'/%3E%3Cstop offset='1' stop-color='%23eeb35c'/%3E%3C/linearGradient%3E%3Cg stroke='url(%23g)' stroke-width='2'%3E%3Cpath d='M27 22h10M26 29h12M23 35h18M29 23v5m3 0v-5m3 0v5M28 30v4m4 0v-4m4 0v4M0 41h24m16 0h24M32 8v14M30 20h4M25 37h14m0 13H25M1 43h23m16 0h23M1 56h20m22 0h20M1 58h20m22 0h20M21 52h22M22 53v6m4 0v-6m4 0v6m4 0v-6m4 0v6m4 0v-6'/%3E%3Cpath stroke-width='13' stroke-dasharray='2 1' d='M1 49.5h23m16 0h23M25 43.5h14'/%3E%3C/g%3E%3Cpath fill='%23ffe6a0' d='m32 3.4.9 2.6h2.7l-2.2 1.7.9 2.6-2.3-1.6-2.3 1.6.9-2.6-2.2-1.7h2.7z'/%3E%3C/svg%3E")
 }
 :root[data-cover=red] .page-header [fill="#02429b"] {
   fill:var(--hit-blue)
@@ -1454,24 +1673,4 @@ p {
 }
 :root[data-cover=red] .blueprint-contents[data-current] .contents-item:not([aria-current=true])>span {
   opacity:.74
-}
-:root[data-cover=red] .nsfc-panel {
-  border-color:#e6c3bd;
-  box-shadow:0 6px 16px #a5121a0f
-}
-:root[data-cover=red] .nsfc-conclusion {
-  background:#fbe8e4
-}
-:root[data-cover=red] .nsfc-image {
-  background:#f8e3dd
-}
-:root[data-cover=red] .nsfc-num {
-  border-color:#ecc5bf
-}
-:root[data-cover=red] .nsfc-period p {
-  border-color:#dba59d
-}
-:root[data-cover=red] .nsfc-flow-step,:root[data-cover=red] .nsfc-evidence-note {
-  background:#fbf6f4;
-  border-color:#eadfdb
 }

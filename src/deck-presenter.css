@@ -512,6 +512,11 @@ button.p-preview:hover:not(:disabled) {
   padding:0 5px;
   line-height:1.5
 }
+/* 把 < 和 > 转 90° 当作 ∧ 和 ∨：字体里的 ∧ ∨ 比 < > 大一圈，四个键排在一起不齐 */
+.p-keys .turned {
+  padding-top:2px;
+  transform:rotate(90deg)
+}
 .p-footer .p-motto {
   color:var(--hit-blue);
   white-space:nowrap;
@@ -650,12 +655,10 @@ button.p-preview:hover:not(:disabled) {
     gap:4px
   }
   .controls {
-    gap:0;
-    max-width:calc(100vw - 8px);
-    padding:4px
+    gap:0
   }
   .controls button {
-    padding:6px;
+    padding-inline:6px;
     font-size:12px
   }
   .controls output {
@@ -680,7 +683,7 @@ button.p-preview:hover:not(:disabled) {
   color:var(--ink);
   background:#f4f7fb;
   border:1px solid #b8cbe0;
-  border-radius:8px;
+  border-radius:5px;
   margin:auto;
   padding:0;
   position:fixed;

@@ -56,6 +56,9 @@ jobs:
       - name: Verify the bars above and below a content page and the keys that turn pages
         run: npm run test:bars
 
+      - name: Verify the text sizes, margins and pictures of the content pages
+        run: npm run test:pages
+
       - name: Verify switching styles in both presentation windows and saving them
         run: npm run test:theme
 
