@@ -105,12 +105,13 @@ const settle = page => page.waitForTimeout(900);
     {
       const session = await open(), {page} = session;
       const audience = await present(session);
-      assert.match(await page.locator('.p-footer').textContent(), /Esc 退出 · Q 结束放映/);
+      assert.equal(await page.locator('.p-keys span').last().textContent(), '结束放映Q');
       for (const window of [page, audience]) {
         await window.bringToFront();
         await window.keyboard.press('q');
-        await says(window, '再按一次 Q 结束放映');
-        assert.equal(await window.locator('#announcement').textContent(), '再按一次 Q 结束放映', 'screen readers must hear the same');
+        await says(window, '再按一次结束放映Q');
+        assert.equal(await window.locator('#toast kbd').textContent(), 'Q', 'the key must stand in a box');
+        assert.equal(await window.locator('#announcement').textContent(), '再按一次结束放映 Q', 'screen readers must hear the same');
       }
       const offset = await audience.locator('#toast').evaluate(toast => {
         const {left, right} = toast.getBoundingClientRect();
@@ -123,7 +124,7 @@ const settle = page => page.waitForTimeout(900);
       await audience.keyboard.press('q');
       await posted(session, [], 'the question must be asked again after it has disappeared');
       await audience.keyboard.press('Escape');
-      await says(audience, '再按一次 Esc 结束放映');
+      await says(audience, '再按一次结束放映Esc');
       await posted(session, [], 'the question names the key that answers it');
       await audience.keyboard.press('Escape');
       await posted(session, ['/quit'], 'the second press must end the talk');
@@ -134,7 +135,7 @@ const settle = page => page.waitForTimeout(900);
       await page.keyboard.press('f');
       await page.waitForFunction(() => !!document.fullscreenElement);
       await page.keyboard.press('q');
-      await says(page, '再按一次 Q 结束放映');
+      await says(page, '再按一次结束放映Q');
       await posted(session, [], 'fullscreen is a talk');
       // A real Esc is taken by the browser, which leaves fullscreen without telling the page. The next
       // one can arrive a moment before the page hears of it, or right after.
@@ -161,7 +162,7 @@ const settle = page => page.waitForTimeout(900);
     {
       const session = await open({answer: 405}), {page} = session;
       await page.keyboard.press('q');
-      await says(page, '请在终端窗口按 Q 结束放映');
+      await says(page, '请在终端窗口结束放映Q');
       await present(session);
       await page.locator('#presenter-slide').focus();
       session.posts.length = 0;

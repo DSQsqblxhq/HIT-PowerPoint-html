@@ -17,8 +17,27 @@
  *   audience   双屏放映时的观众窗口
  */
 
-/* ===== 窗口身份与会话 ===== */
+/* ===== 按键提示 ===== */
 const byId = id => document.getElementById(id);
+
+// 各处写法相同：功能在前，按键加框在后，例如“另存 [Ctrl+S]”。苹果电脑上 Ctrl 写成 ⌘。
+const isMac = navigator.platform.startsWith('Mac');
+const nameKey = key => (isMac ? key.replace('Ctrl+', '⌘') : key);
+
+function keyCap(key) {
+  const cap = document.createElement('kbd');
+  cap.textContent = nameKey(key);
+  return cap;
+}
+
+// 把文字里的 [F] 换成加框的按键。
+const withKeys = text => text.split(/\[(\w+)\]/).map((part, index) => (index % 2 ? keyCap(part) : part));
+
+document.querySelectorAll('kbd').forEach(cap => {
+  cap.textContent = nameKey(cap.textContent);
+});
+
+/* ===== 窗口身份与会话 ===== */
 const presenterConsole = byId('presenter-console');
 const workspace = byId('presenter-workspace');
 const urlParams = new URL(location.href).searchParams;
@@ -285,7 +304,6 @@ function showControls() {
 //   按 Ctrl+S                    按当前风格另存：用启动器放映时存成 CMD，其他情况存成 HTML
 const servedByLauncher =
   location.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(location.hostname);
-const saveShortcut = navigator.platform.startsWith('Mac') ? '⌘S' : 'Ctrl+S';
 // 一次只写一份，后一次等前一次写完，留在文件里的总是最后选的风格。
 let themeSave = Promise.resolve();
 const currentTheme = () => document.documentElement.dataset.cover;
@@ -362,22 +380,20 @@ function showThemePanel(pinned = false, messageOnly = false) {
   hideNoticesLater();
 }
 
-// 轻提示：一句话，或一个“另存”按钮，或两者都有。messageOnly：与风格无关的话，不带提示条。
-function showToast(text, {offerSave = false, keepOpen = false, messageOnly = false} = {}) {
+// 轻提示：一句话，或一个“另存”按钮，或两者都有。key：这句话要按的键。messageOnly：与风格无关的话，不带提示条。
+function showToast(text, {key = '', offerSave = false, keepOpen = false, messageOnly = false} = {}) {
   const toast = byId('toast');
   const content = byId('toast-text');
   const parts = [];
   if (text) {
     const message = document.createElement('span');
-    message.textContent = text;
+    message.append(text, ...(key ? [keyCap(key)] : []));
     parts.push(message);
   }
   if (offerSave) {
     const button = document.createElement('button');
-    const shortcut = document.createElement('kbd');
     button.type = 'button';
-    shortcut.textContent = saveShortcut;
-    button.append(`另存为${THEMES[currentTheme()]}`, shortcut);
+    button.append(`另存为${THEMES[currentTheme()]}`, keyCap('Ctrl+S'));
     button.onclick = saveDeck;
     parts.push(button);
   }
@@ -388,8 +404,8 @@ function showToast(text, {offerSave = false, keepOpen = false, messageOnly = fal
   toast.style.width = `${Math.ceil(content.getBoundingClientRect().width)}px`;
   byId('announcement').textContent = [
     !messageOnly && `当前为${THEMES[currentTheme()]}`,
-    text,
-    offerSave && `按 ${saveShortcut} 另存`,
+    key ? `${text} ${key}` : text,
+    offerSave && `按 ${nameKey('Ctrl+S')} 另存`,
   ]
     .filter(Boolean)
     .join('，');
@@ -955,6 +971,8 @@ if (pageMarkup) {
   });
 }
 
+const clamp = (value, min, max) => Math.max(min, Math.min(value, max));
+
 // 文字宽度，以一个汉字为 1，其他字符按 0.55 计。
 const textWidth = text => [...text].reduce((width, char) => width + (char > '\u2e7f' ? 1 : 0.55), 0);
 
@@ -991,21 +1009,12 @@ if (savedSettings && typeof savedSettings === 'object') {
   }
 }
 
-// 每页加上页眉、页脚和章节导航。
-slides.forEach((slide, index) => {
-  slide.prepend(byId('brand-header').content.cloneNode(true));
-  slide.append(byId('brand-footer').content.cloneNode(true));
-  slide.querySelector('.page-number').textContent = String(index + 1);
-  const section = Number(slide.dataset.section);
-  CONFIG.sections.forEach((chapter, chapterIndex) => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'chapter-link';
-    button.textContent = chapter.title;
-    button.dataset.target = chapter.page - 1;
-    button.setAttribute('aria-current', String(chapterIndex === section));
-    slide.querySelector('.chapter-nav').append(button);
-  });
+// 本页标题显示在顶栏里，只有一行：太长时缩小字号，免得碰到标识和校名。
+document.querySelectorAll('.section-title').forEach(title => {
+  const size = Math.floor(1360 / textWidth(title.textContent.trim()));
+  if (size < 44) {
+    title.style.fontSize = `${size}px`;
+  }
 });
 
 document.querySelectorAll('[data-chapter-name]').forEach(element => {
@@ -1016,11 +1025,11 @@ document.querySelectorAll('[data-chapter-name]').forEach(element => {
 });
 
 // 目录：字号取决于章节数量和最长的章节名；章节名里的空格优先折行。
+const longestChapter = Math.max(...CONFIG.sections.map(chapter => textWidth(chapter.title)));
 document.querySelectorAll('.contents-list').forEach(list => {
   const page = list.closest('.slide');
   const total = CONFIG.sections.length;
-  const longest = Math.max(...CONFIG.sections.map(chapter => textWidth(chapter.title)));
-  const size = Math.max(total > 5 ? 48 : 56, Math.min(80, Math.floor((1680 / total - 56) / longest)));
+  const size = Math.max(total > 5 ? 48 : 56, Math.min(80, Math.floor((1680 / total - 56) / longestChapter)));
   CONFIG.sections.forEach((chapter, chapterIndex) => {
     const item = document.createElement('a');
     const number = document.createElement('span');
@@ -1045,6 +1054,136 @@ document.querySelectorAll('.contents-list').forEach(list => {
     list.append(item);
   });
   setContentsCurrent(page, Number(page.dataset.section));
+});
+
+/* ===== 顶栏与底栏 ===== */
+// 只有内容页有。封面、目录和结束页整页都是底图。
+const contentPages = slides.filter(
+  slide => !slide.matches('.blue-bookend,.blueprint-cover,.blueprint-contents,.blueprint-closing'),
+);
+
+// 底栏从左到右：校训到 MOTTO_END 为止；章节名各占一栏，位置与 .chapter-nav 相同；最右边是页码。
+// 章节名太长时一起缩小。
+const MOTTO_END = 342;
+const PAGE_NUMBER = 1838;
+const NAV = {left: 384, width: 1440};
+const chapterSize = Math.min(28, Math.floor((NAV.width / CONFIG.sections.length - 32) / longestChapter));
+
+// 底栏里有文字的区间。最后一个是假想的，让最后一章和页码之间也有一个波峰。
+const texts = [
+  [0, MOTTO_END],
+  ...CONFIG.sections.map((chapter, index) => {
+    const middle = NAV.left + (NAV.width * (index + 0.5)) / CONFIG.sections.length;
+    const half = (chapterSize * textWidth(chapter.title)) / 2 + 10;
+    return [middle - half, middle + half];
+  }),
+];
+texts.push([2 * PAGE_NUMBER - texts.at(-1)[1], Infinity]);
+
+// 每一章从哪里开始：相邻两段文字的正中，也就是波峰的位置。最后一章到底栏的右端为止。
+const chapterStarts = CONFIG.sections.map((chapter, index) => (texts[index][1] + texts[index + 1][0]) / 2);
+chapterStarts.push(1920);
+
+const smooth = t => {
+  const s = clamp(t, 0, 1);
+  return s * s * (3 - 2 * s);
+};
+
+// 进度条在 x 处的高低：文字下面是 0，波峰是 1。两段文字离得近时涨不高，页码旁边只涨一半。
+function swell(x) {
+  const next = texts.findIndex(([left]) => x < left);
+  const from = texts[next - 1]?.[1];
+  if (!(x > from)) {
+    return 0;
+  }
+  const half = (texts[next][0] - from) / 2;
+  const height = Math.min(1, half / 90) * (next > CONFIG.sections.length ? 0.5 : 1);
+  return smooth(1 - Math.abs(x - from - half) / half) ** 1.35 * height;
+}
+
+// 水波：竖条宽 4px、间距 8px，从底边往上长。
+let wave = '';
+for (let x = 2; x < 1920; x += 8) {
+  const ripple = 0.5 + 0.3 * Math.sin(x / 41) + 0.2 * Math.sin(x / 17 + 2);
+  const low = (x < MOTTO_END ? 4 : 5) * (1 + 0.9 * ripple);
+  const high = 34 * (0.7 + 0.3 * ripple);
+  wave += `M${x} 68v${-(low + (high - low) * swell(x)).toFixed(1)}`;
+}
+
+// 红绸：9 根金线，在文字下面收拢，在章节之间展开。越靠上的线涨得越高。
+let silk = '';
+for (let thread = 0; thread <= 8; thread += 1) {
+  const t = thread / 8;
+  for (let x = -24; x <= 1944; x += 12) {
+    const loose = 0.6 + 0.4 * smooth((x - 250) / 110);
+    const rise = 25 * (0.3 + 0.7 * t) * swell(x - 90 * (t - 0.8));
+    const y = 64 - 6 * t * loose - 1.6 * loose * Math.sin(x / 97 + 1.6 * t) - rise;
+    silk += `${x > -24 ? 'L' : 'M'}${x} ${y.toFixed(1)}`;
+  }
+}
+
+byId('hit-artwork').insertAdjacentHTML(
+  'beforeend',
+  `<path id="footer-wave" fill="none" stroke-width="4" d="${wave}"/><path id="footer-silk" fill="none" stroke-width="1.3" d="${silk}"/>`,
+);
+
+// 点了去哪一页，和鼠标停在上面时的说明。
+function describe(button, label, {key = '', target = -1} = {}) {
+  const hint = document.createElement('span');
+  hint.className = 'hint';
+  hint.append(label, ...(key ? [keyCap(key)] : []));
+  button.append(hint);
+  button.setAttribute('aria-label', label);
+  if (target >= 0) {
+    button.dataset.target = target;
+  }
+}
+
+// 校名通往结束页；没有结束页时，通往最后一页。
+const closingPage = slides.findIndex(slide => slide.matches('.blueprint-closing'));
+const contentsPage = slides.findIndex(slide => slide.matches('.blueprint-contents'));
+const lastPage = slides.length - 1;
+
+contentPages.forEach(slide => {
+  slide.prepend(byId('brand-header').content.cloneNode(true));
+  slide.append(byId('brand-footer').content.cloneNode(true));
+  const section = Number(slide.dataset.section);
+  const nav = slide.querySelector('.chapter-nav');
+  nav.style.fontSize = `${chapterSize}px`;
+  CONFIG.sections.forEach((chapter, chapterIndex) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'chapter-link';
+    button.textContent = chapter.title;
+    button.dataset.target = chapter.page - 1;
+    button.setAttribute('aria-current', String(chapterIndex === section));
+    nav.append(button);
+  });
+
+  // 讲过的部分亮起。同一章内按页推进，讲完一章正好亮到波峰。
+  const chapterPages = contentPages.filter(page => Number(page.dataset.section) === section);
+  const share = (chapterPages.indexOf(slide) + 1) / chapterPages.length;
+  const [start, end] = [chapterStarts[section], chapterStarts[section + 1]];
+  const reach = CONFIG.sections[section] ? start + (end - start) * share : 0;
+  // 分界落在两根竖条之间。
+  const lit = reach < 1920 ? Math.max(0, 8 * Math.round(reach / 8) - 2) : 1920;
+  slide.querySelectorAll('.footer-art svg').forEach(part => part.setAttribute('width', lit));
+
+  describe(slide.querySelector('.centenary'), '首页', {key: 'Home', target: 0});
+  describe(slide.querySelector('.school-wordmark'), closingPage < 0 ? '尾页' : '结束页', {
+    key: closingPage < 0 || closingPage === lastPage ? 'End' : '',
+    target: closingPage < 0 ? lastPage : closingPage,
+  });
+  const motto = slide.querySelector('.motto');
+  if (contentsPage < 0) {
+    motto.disabled = true;
+  } else {
+    describe(motto, '目录', {target: contentsPage});
+  }
+  const pageNumber = slide.querySelector('.page-number');
+  pageNumber.textContent = String(slides.indexOf(slide) + 1);
+  describe(pageNumber, '总览', {key: 'G'});
+  pageNumber.setAttribute('aria-label', `第 ${pageNumber.firstChild.data} 页，打开总览`);
 });
 
 try {
@@ -1181,7 +1320,9 @@ function buildPresenter() {
     byId('presenter-slide').append(option);
   });
   if (servedByLauncher) {
-    document.querySelector('.p-footer span').append(' · Q 结束放映');
+    const quit = document.createElement('span');
+    quit.append('结束放映', keyCap('Q'));
+    document.querySelector('.p-keys').append(quit);
   }
   enableCardDragging();
   if ('ResizeObserver' in window) {
@@ -1238,8 +1379,6 @@ const defaultLayout = height => {
     timer: {x: 0, y: 1 - timer, w: 0.61, h: timer},
   };
 };
-
-const clamp = (value, min, max) => Math.max(min, Math.min(value, max));
 
 function applyCardLayout() {
   if (role !== 'presenter') {
@@ -1338,7 +1477,7 @@ function enableCardDragging() {
 
 /* ===== 识别屏幕 ===== */
 function showNotice(text) {
-  byId('presenter-notice').textContent = text;
+  byId('presenter-notice').replaceChildren(...withKeys(text));
 }
 
 // 屏幕没有固定编号，用位置和大小区分。
@@ -1660,7 +1799,7 @@ async function openAudience() {
   byId('presenter-fullscreen').disabled = false;
   const button = byId('presenter-open');
   button.disabled = true;
-  button.textContent = '等待屏幕权限';
+  button.firstChild.data = '等待屏幕权限';
   showNotice('请先处理浏览器的屏幕权限询问，随后打开播放窗口。');
   try {
     await requestScreens();
@@ -1714,7 +1853,7 @@ async function openAudience() {
     placementPaused = false;
     openingAudience = false;
     button.disabled = false;
-    button.textContent = '打开播放窗';
+    button.firstChild.data = '打开播放窗';
   }
 }
 
@@ -1762,7 +1901,7 @@ function showScreenStatus() {
     showNotice(
       window.screen.isExtended === false
         ? '当前为单屏，可在独立窗口排练；连接副屏后点击「识别屏幕」。'
-        : '可将播放窗口拖到副屏，在工作台点击「副屏全屏」或按 F；主副屏翻页会保持同步。',
+        : '可将播放窗口拖到副屏，再点击「副屏全屏[F]」；主副屏翻页会保持同步。',
     );
     return;
   }
@@ -1784,7 +1923,7 @@ function showScreenStatus() {
       : '已选择「') +
       area.label +
       '」' +
-      (audienceFullscreen ? ' · 正在全屏放映。' : '；可在工作台点击「副屏全屏」或按 F。'),
+      (audienceFullscreen ? ' · 正在全屏放映。' : '；可点击「副屏全屏[F]」。'),
   );
 }
 
@@ -1987,7 +2126,7 @@ async function requestAudienceFullscreen() {
         return;
       }
       if (!ready) {
-        finishFullscreenRequest(false, '播放窗口已重新连接，请再点击一次「副屏全屏」或按 F。');
+        finishFullscreenRequest(false, '播放窗口已重新连接，请再点击一次「副屏全屏[F]」。');
         return;
       }
     }
@@ -2586,7 +2725,7 @@ function quitPresentation(key) {
   const talking = role !== 'deck' || pageFullscreen || matchMedia('(display-mode: fullscreen)').matches;
   if (talking && (quitAsked.key !== key || now - quitAsked.at > CONFIRM_MS)) {
     quitAsked = {key, at: now};
-    showToast(`再按一次 ${key} 结束放映`, {messageOnly: true});
+    showToast('再按一次结束放映', {key, messageOnly: true});
     return;
   }
   showToast('正在结束放映…', {messageOnly: true, keepOpen: true});
@@ -2597,7 +2736,7 @@ function quitPresentation(key) {
       () => true, // 服务已经停止
     );
     if (!ended) {
-      showToast('请在终端窗口按 Q 结束放映', {messageOnly: true});
+      showToast('请在终端窗口结束放映', {key: 'Q', messageOnly: true});
       return;
     }
     // 启动器会关闭它打开的窗口；手动打开的页面还在，要自己关闭。
@@ -2716,12 +2855,21 @@ byId('overview-modal').addEventListener('click', event => {
 
 window.addEventListener('resize', fitOverview);
 
-// 目录和章节导航。
+// 目录、顶栏和底栏。
 document.addEventListener('click', event => {
   const link = event.target.closest('[data-target]');
   if (link && !link.closest('.p-preview-stage')) {
     event.preventDefault();
     goTo(Number(link.dataset.target));
+  } else if (event.target.closest('#stage .page-number')) {
+    toggleOverview();
+  }
+});
+
+// 顶栏和底栏的按钮用鼠标点过之后不留下焦点，否则接着按空格会再点一次，而不是翻页。
+stage.addEventListener('mousedown', event => {
+  if (event.target.closest('.page-header,.page-footer')) {
+    event.preventDefault();
   }
 });
 
@@ -2880,15 +3028,24 @@ document.addEventListener('keydown', event => {
   }
   let handled = true;
   switch (event.key) {
+    // “<”和“>”与逗号、句号是同一个键，按不按 Shift 都可以；中文标点状态下也认。
     case 'ArrowRight':
     case 'ArrowDown':
     case 'PageDown':
     case ' ':
+    case '.':
+    case '>':
+    case '。':
+    case '》':
       turnPage(1);
       break;
     case 'ArrowLeft':
     case 'ArrowUp':
     case 'PageUp':
+    case ',':
+    case '<':
+    case '，':
+    case '《':
       turnPage(-1);
       break;
     case 'Home':

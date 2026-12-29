@@ -170,6 +170,9 @@ html[data-role=audience] #presenter-start,html[data-role=audience] #print {
   font-size:12px!important;
   line-height:1.65!important
 }
+:is(.p-notice,.p-help) kbd {
+  margin:0 0 0 4px
+}
 
 /* ===== 可以拖动的卡片 ===== */
 .p-workspace {
@@ -482,16 +485,32 @@ button.p-preview:hover:not(:disabled) {
   bottom:4px;
   right:4px
 }
-/* 底栏与使用说明 */
+/* 底栏与使用说明。按钮上已经写了的按键，底栏不再重复 */
 .p-footer {
   color:#718092;
   border-top:1px dashed #a5bad3;
   justify-content:space-between;
+  align-items:center;
   gap:20px;
-  padding:8px 24px 12px;
-  font-size:11px;
+  padding:8px 24px 10px;
+  font-size:12px;
   line-height:1.7;
   display:flex
+}
+.p-keys {
+  flex-wrap:wrap;
+  gap:4px 20px;
+  display:flex
+}
+.p-keys span {
+  align-items:center;
+  gap:5px;
+  display:flex
+}
+/* 汉字比字母高，行高写定后各个框一样高 */
+.p-keys kbd {
+  padding:0 5px;
+  line-height:1.5
 }
 .p-footer .p-motto {
   color:var(--hit-blue);

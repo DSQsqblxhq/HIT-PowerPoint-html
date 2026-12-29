@@ -117,59 +117,59 @@ const curve = (id, left, right, base, top) => {
   };
 };
 
-const skate = () => figure(624, 281, '冰刀在冰面上滑动，两者之间有一层水',
-  ice(30, 600, 196, 85) + surface(20, 604, 195) + water(120, 404, 183)
-  + '<path fill="var(--line)" d="M128 28q0-10 10-10h92q11 0 14 11l9 31q3 9 13 10l92 11q52 6 60 29H128zM118 116h306v12H118zM168 126h26v36h-26zM350 126h26v36h-26z"/>'
-  + line('M108 165H410q46 0 60-30', {width: 11})
-  + arrow(500, 92, 76) + label(538, 52, 28, '滑行', {color: 'ink', bold: true}) + label(520, 180, 24, '水层'));
+const skate = () => figure(624, 345, '冰刀在冰面上滑动，两者之间有一层水',
+  ice(30, 600, 240, 105) + surface(20, 604, 239) + water(120, 404, 227)
+  + '<g transform="translate(0 44)"><path fill="var(--line)" d="M128 28q0-10 10-10h92q11 0 14 11l9 31q3 9 13 10l92 11q52 6 60 29H128zM118 116h306v12H118zM168 126h26v36h-26zM350 126h26v36h-26z"/>'
+  + line('M108 165H410q46 0 60-30', {width: 11}) + '</g>'
+  + arrow(500, 136, 76) + label(538, 96, 28, '滑行', {color: 'ink', bold: true}) + label(520, 224, 24, '水层'));
 
 const explanations = () => {
   const scene = (x, name, year, content) =>
-    ice(x + 10, x + 184, 170, 60) + surface(x, x + 188, 169) + content
-    + label(x + 94, 44, 28, name, {color: 'ink', bold: true}) + label(x + 94, 264, 24, year);
-  return figure(624, 281, '三种解释：压力融化、摩擦生热和表面预融',
+    ice(x + 10, x + 184, 210, 72) + surface(x, x + 188, 209) + `<g transform="translate(0 40)">${content}</g>`
+    + label(x + 94, 70, 28, name, {color: 'ink', bold: true}) + label(x + 94, 318, 24, year);
+  return figure(624, 345, '三种解释：压力融化、摩擦生热和表面预融',
     scene(18, '压力融化', 1886, '<path fill="var(--line)" d="M84 118h56v48H84z"/>' + line('M112 74v32m-14-13l14 13l14-13', {color: 'mark', width: 7}))
     + scene(218, '摩擦生热', 1939, '<circle cx="288" cy="139" r="28" fill="var(--line)"/>' + arrow(330, 139, 48))
     + scene(418, '表面预融', 1850, water(432, 598, 154) + star(484, 82)));
 };
 
-const ball = () => figure(457, 173, '钢球滑过冰面',
-  ice(24, 440, 118, 55) + surface(16, 442, 117) + '<circle cx="150" cy="75" r="40" fill="var(--line)"/>'
-  + arrow(212, 75, 96) + label(386, 84, 28, '钢球', {color: 'ink', bold: true}));
+const ball = () => figure(457, 237, '钢球滑过冰面',
+  ice(24, 440, 162, 75) + surface(16, 442, 161) + '<circle cx="150" cy="119" r="40" fill="var(--line)"/>'
+  + arrow(212, 119, 96) + label(386, 128, 28, '钢球', {color: 'ink', bold: true}));
 
 const trace = () => {
-  const y = step => 134 - 70 * (1 - Math.exp(-step / 3)) + 7 * Math.sin(step * 1.9) + 5 * Math.sin(step * 3.7);
-  return figure(339, 173, '摩擦力随时间变化的示意曲线',
-    line('M34 22V142H320', {width: 3}) + line(`M${every(10, 40, 301, (x, step) => `${step ? 'L' : ''}${x} ${y(step).toFixed(0)}`)}`, {color: 'bar', width: 5})
-    + label(314, 128, 24, '时间', {anchor: 'end'}) + label(46, 32, 24, '摩擦力', {anchor: 'start'}));
+  const y = step => 182 - 96 * (1 - Math.exp(-step / 3)) + 9 * Math.sin(step * 1.9) + 6 * Math.sin(step * 3.7);
+  return figure(341, 237, '摩擦力随时间变化的示意曲线',
+    line('M34 30V198H320', {width: 3}) + line(`M${every(10, 40, 301, (x, step) => `${step ? 'L' : ''}${x} ${y(step).toFixed(0)}`)}`, {color: 'bar', width: 5})
+    + label(314, 184, 24, '时间', {anchor: 'end'}) + label(46, 42, 24, '摩擦力', {anchor: 'start'}));
 };
 
-const cooling = () => figure(796, 113, '冰面温度从 0 ℃ 逐步降到零下 100 ℃',
-  every(136, 60, 741, (x, step) => ice(x - 30, x + 34, 24, 42, step < 2 ? 'ice' : 'bar')
-    + label(x, 100, 26, step ? `−${step * 20}` : '0 ℃')
-    + (step < 5 ? line(`M${x + 50} 45h34m-10-10l10 10l-10 10`, {color: 'mark', width: 5}) : '')));
+const cooling = () => figure(796, 177, '冰面温度从 0 ℃ 逐步降到零下 100 ℃',
+  every(136, 60, 741, (x, step) => ice(x - 30, x + 34, 40, 60, step < 2 ? 'ice' : 'bar')
+    + label(x, 140, 26, step ? `−${step * 20}` : '0 ℃')
+    + (step < 5 ? line(`M${x + 50} 70h34m-10-10l10 10l-10 10`, {color: 'mark', width: 5}) : '')));
 
-const coefficient = () => figure(570, 194, '摩擦系数等于摩擦力除以压力',
-  '<text x="118" y="126" font-size="96" font-weight="700" font-style="italic" font-family="Georgia,Times New Roman,serif" text-anchor="middle" fill="var(--line)">μ</text>'
-  + label(196, 112, 52, '=') + label(382, 82, 34, '摩擦力', {color: 'ink', bold: true})
-  + '<path stroke="var(--line)" stroke-width="4" d="M286 100H478"/>' + label(382, 144, 34, '压力', {color: 'ink', bold: true}));
+const coefficient = () => figure(570, 258, '摩擦系数等于摩擦力除以压力',
+  '<text x="118" y="158" font-size="96" font-weight="700" font-style="italic" font-family="Georgia,Times New Roman,serif" text-anchor="middle" fill="var(--line)">μ</text>'
+  + label(196, 144, 52, '=') + label(382, 114, 34, '摩擦力', {color: 'ink', bold: true})
+  + '<path stroke="var(--line)" stroke-width="4" d="M286 132H478"/>' + label(382, 176, 34, '压力', {color: 'ink', bold: true}));
 
 const minimum = () => {
-  const {drawing, lowest: {x, y}} = curve('example-minimum', 40, 532, 160, 34);
-  return figure(570, 194, '摩擦系数在零下 7 ℃ 附近最小',
-    drawing + `<path stroke="var(--line)" stroke-width="4" d="M${x} ${(y - 6).toFixed(1)}V88"/>` + star(x - 22, 44, 0.8)
-    + label(x - 36, 84, 34, '−7 ℃', {color: 'line', anchor: 'end', bold: true}));
+  const {drawing, lowest: {x, y}} = curve('example-minimum', 40, 532, 216, 40);
+  return figure(570, 258, '摩擦系数在零下 7 ℃ 附近最小',
+    drawing + `<path stroke="var(--line)" stroke-width="4" d="M${x} ${(y - 6).toFixed(1)}V126"/>` + star(x - 22, 82, 0.8)
+    + label(x - 36, 122, 34, '−7 ℃', {color: 'line', anchor: 'end', bold: true}));
 };
 
 const result = () => {
-  const {drawing, lowest: {x, y}} = curve('example-result', 40, 722, 318, 64);
+  const {drawing, lowest: {x, y}} = curve('example-result', 40, 722, 436, 84);
   const ticks = [-100, -80, -60, -40, -20, 0].map(celsius =>
-    label((40 + (celsius + 100) * 6.82).toFixed(1), 353, 26, celsius ? `−${-celsius}` : '0 ℃', {anchor: {'-100': 'start', 0: 'end'}[celsius]}));
-  return figure(762, 396, '示意图：冰面温度从零下 100 ℃ 升高时摩擦系数下降，在零下 7 ℃ 附近最小，接近 0 ℃ 时又升高',
-    drawing + ticks.join('') + `<path stroke="var(--line)" stroke-width="4" d="M${x} ${(y - 6).toFixed(1)}V146"/>` + star(x - 28, 94)
-    + label(x - 42, 140, 46, '−7 ℃', {color: 'line', anchor: 'end', bold: true}) + label(x - 42, 178, 28, '摩擦最小', {color: 'ink', anchor: 'end'})
-    + label(40, 42, 28, '摩擦系数', {color: 'ink', anchor: 'start', bold: true}) + label(722, 42, 22, '示意图', {anchor: 'end'})
-    + label(381, 384, 26, '冰面温度'));
+    label((40 + (celsius + 100) * 6.82).toFixed(1), 472, 26, celsius ? `−${-celsius}` : '0 ℃', {anchor: {'-100': 'start', 0: 'end'}[celsius]}));
+  return figure(762, 524, '示意图：冰面温度从零下 100 ℃ 升高时摩擦系数下降，在零下 7 ℃ 附近最小，接近 0 ℃ 时又升高',
+    drawing + ticks.join('') + `<path stroke="var(--line)" stroke-width="4" d="M${x} ${(y - 6).toFixed(1)}V212"/>` + star(x - 28, 160)
+    + label(x - 42, 206, 46, '−7 ℃', {color: 'line', anchor: 'end', bold: true}) + label(x - 42, 246, 28, '摩擦最小', {color: 'ink', anchor: 'end'})
+    + label(40, 52, 28, '摩擦系数', {color: 'ink', anchor: 'start', bold: true}) + label(722, 52, 22, '示意图', {anchor: 'end'})
+    + label(381, 505, 26, '冰面温度'));
 };
 
 // The image placeholders, by the first part of their label.

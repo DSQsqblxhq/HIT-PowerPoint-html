@@ -23,7 +23,7 @@
 | 文件 | 作用 |
 | --- | --- |
 | `src/deck.css` | 画布、各种版式和三种风格 |
-| `src/deck-workbench.js` | 翻页、目录、切换与保存风格、讲稿与计时、双屏同步和换屏 |
+| `src/deck-workbench.js` | 翻页、目录、顶栏与底栏、切换与保存风格、讲稿与计时、双屏同步和换屏 |
 | `src/deck-presenter.css` | 演讲者工作台和幻灯片总览的界面 |
 
 修改后运行 `python tools/build_html.py`，三个文件压缩后写入 `HIT-HTML.html`。注释和变量名只留在源码里，不会增加 HTML 的大小。不要直接修改 HTML 中压缩过的部分：下次构建会覆盖，测试也会检查两边是否一致。
@@ -38,6 +38,7 @@ npm test                        # 不需要浏览器的测试
 npm run test:layout             # 长题目、多章节在每种风格下的排版
 npm run test:theme              # 切换风格（含双屏同步）和保存风格
 npm run test:keys               # 在放映窗口按 Esc、Q 结束放映，工作台里用滚轮翻页
+npm run test:bars               # 顶栏和底栏：点击跳转、进度、居中，翻页按键和按键提示的写法
 npm run test:print              # PDF 导出
 npm run test:deck               # 拖入启动器的汇报；test:offline 测试 CMD 损坏后的恢复
 npm run screenshots             # 更新文档里的截图，见“配图”
@@ -49,19 +50,27 @@ npm run screenshots             # 更新文档里的截图，见“配图”
 
 ## 控制文件大小
 
-HTML 约 160 KB，CMD 约 105 KB。修改时注意下面几点，文件就不会慢慢变大：
+HTML 约 166 KB，CMD 约 107 KB；测试的上限是 170 KB 和 112 KB。修改时注意下面几点，文件就不会慢慢变大：
 
 - 校徽、校名和底图只在 `HIT-HTML.html` 的 `#hit-artwork` 里存一份，页面用 `<use href="#…">` 引用。
 - 等宽的竖条用描边画（`stroke-width` 是条宽），不要每条写一个矩形。
+- 底栏的水波和红绸由脚本在打开时画出，不存图形数据，各页同样用 `<use>` 引用。
 - 校徽和校名的坐标放大成整数，由外层的 `transform` 缩回原来的大小，轮廓与原图完全一致。
 - 注释写在 `src/`，不会进入 HTML。
 
 CMD 由 `tools/package_local.py` 生成。样式、脚本、图形和工作台压缩成一段，放在文件最后一行，原来的位置用 `<!--HIT-1-->` 这样的编号注释代替；页面文字、`CONFIG` 和 `NOTES` 保持原样。启动器把拖入的 HTML 另存为 CMD 时，也按这个格式写入，两边使用的表达式必须一致，构建时会检查。
 
+## 顶栏、底栏和按键提示
+
+- 顶栏和底栏来自 `HIT-HTML.html` 的 `<template id="brand-header">` 和 `<template id="brand-footer">`，只加在内容页上。底栏里校训、章节名和页码的位置，`src/deck.css` 和 `src/deck-workbench.js` 的“顶栏与底栏”一节各写了一次，要一起改。
+- 进度条在文字下面低、在两段文字之间高，波峰就是章节的分界。章节名和标题的字号按字数估算，不能用测量：演讲者窗口里页面是隐藏的，量出来是 0。
+- 界面里提到按键时，写成“功能 + 按键”，按键放在 `<kbd>` 里，脚本里用 `keyCap()`；苹果电脑上 `Ctrl` 会换成 `⌘`。放映控制栏和风格提示条不写按键。
+- 带按键的按钮，脚本改文字时只改第一个文字节点，否则按键会丢。
+
 ## 增加一种风格
 
 1. 在 `src/deck.css` 中参照 `:root[data-cover=light]` 增加一组变量。浅色版就是只换颜色的例子，不需要新底图。
-2. 需要新底图时，参照红色版，把图形加到 `HIT-HTML.html` 的 `#hit-artwork`，在封面、`<template id="contents-art">` 和结束页各加一个引用它的 `<svg class="blueprint-art art-名称">`，并在 `src/deck.css` 中控制显示。
+2. 需要新底图时，参照红色版，把图形加到 `HIT-HTML.html` 的 `#hit-artwork`，在封面、`<template id="contents-art">` 和结束页各加一个引用它的 `<svg class="blueprint-art art-名称">`，在 `<template id="brand-footer">` 的 `.footer-art` 里加一组 `<g class="art-名称">`，并在 `src/deck.css` 中控制显示。
 3. 把取值和中文名称加到 `HIT-HTML.html` 第一段脚本的 `THEMES`（按 `T` 时按这里的顺序切换），并加到 `tests/layout-fit.cjs`。取值以小写字母开头，只用小写字母、数字和连字符。
 4. 在 README 加上在线预览链接，`npm test` 会检查；把取值加到 `tools/take_screenshots.cjs` 的 `styles`，三种风格的对照图会多出一列。
 

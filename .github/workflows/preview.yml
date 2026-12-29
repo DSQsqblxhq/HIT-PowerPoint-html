@@ -53,6 +53,9 @@ jobs:
       - name: Verify that long titles and chapter names fit in every style
         run: npm run test:layout
 
+      - name: Verify the bars above and below a content page and the keys that turn pages
+        run: npm run test:bars
+
       - name: Verify switching styles in both presentation windows and saving them
         run: npm run test:theme
 
