@@ -530,17 +530,18 @@ try {
     Write-Host ''
     Write-Host 'HIT 本地演示已启动（无需联网）。'
     Write-Host $url
-    Write-Host '请保持此窗口打开；结束时在放映窗口或此窗口按 Q 或 Esc，一并关闭放映窗口和本地服务。'
+    Write-Host '请保持此窗口打开。'
+    Write-Host '结束放映 [Q] [Esc]：放映窗口和此窗口都可以按，一并关闭放映窗口和本地服务。'
     Write-Host '双屏：系统设为扩展 -> 点击演讲 -> 允许本机地址的屏幕管理权限。'
     if ($DeckPath) {
         Write-Host ('正在放映：{0}' -f $DeckPath)
-        Write-Host '切换风格：在放映页面或工作台按 T，选好的风格会保存到这份 HTML。'
-        Write-Host '另存：按 Ctrl+S，连同这份汇报存成一个新的 CMD，双击即可放映。'
+        Write-Host '切换风格 [T]：选好的风格会保存到这份 HTML。'
+        Write-Host '另存 [Ctrl+S]：连同这份汇报存成一个新的 CMD，双击即可放映。'
         Write-Host '修改内容：用文本编辑器修改这份 HTML，按 UTF-8 保存后刷新。'
     } else {
         Write-Host '正在放映内置模板；放映自己的汇报：退出后把 HTML 文件拖到此 CMD 上。'
-        Write-Host '切换风格：在放映页面或工作台按 T，依次为科技版、浅色版、红色版，选好的风格会保存到此 CMD。'
-        Write-Host '另存：按 Ctrl+S，存成一个新的 CMD。'
+        Write-Host '切换风格 [T]：依次为科技版、浅色版、红色版，选好的风格会保存到此 CMD。'
+        Write-Host '另存 [Ctrl+S]：存成一个新的 CMD。'
         Write-Host '修改内容：编辑此 CMD 末尾的页面文字、CONFIG 和 NOTES，按 UTF-8 保存后刷新。'
     }
     if ($consoleInput) {
